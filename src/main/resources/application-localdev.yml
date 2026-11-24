@@ -23,3 +23,6 @@ tasks:
 adjustments:
   automated-travel-time:
     enabled: true
+
+validation:
+  require-confirmation-on-warnings: true
