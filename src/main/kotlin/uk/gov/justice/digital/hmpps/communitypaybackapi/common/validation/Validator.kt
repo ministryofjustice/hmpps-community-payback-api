@@ -3,7 +3,9 @@ package uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.internal.ValidationRule
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.internal.ValidationRuleBuilder
 
-abstract class ValidatorWithContext<T : Any, TContext : ValidationContext<T>> {
+abstract class ValidatorWithContext<T : Any, TContext : ValidationContext<T>>(
+  val validationBehaviour: ValidationBehaviour,
+) {
   private val rules = mutableListOf<ValidationRule<T, TContext>>()
 
   init {
@@ -24,6 +26,8 @@ abstract class ValidatorWithContext<T : Any, TContext : ValidationContext<T>> {
     val ctx = configureContext(value, ctx)
 
     for (rule in rules) {
+      if (validationBehaviour.ruleChecking == ValidationBehaviour.RuleChecking.CheckOnlyForErrors && rule.type == ValidationRule.Type.WARNING) continue
+
       when (val result = rule.evaluate(value, ctx)) {
         is ValidationRule.Result.Inconclusive, ValidationRule.Result.Success -> {}
         is ValidationRule.Result.Error -> errors.add(result.item)
@@ -35,7 +39,9 @@ abstract class ValidatorWithContext<T : Any, TContext : ValidationContext<T>> {
   }
 }
 
-abstract class Validator<T : Any> : ValidatorWithContext<T, ValidationContext.EmptyContext>() {
+abstract class Validator<T : Any>(
+  validationBehaviour: ValidationBehaviour,
+) : ValidatorWithContext<T, ValidationContext.EmptyContext>(validationBehaviour) {
   final override fun configureContext(value: T, ctx: ValidationContext.EmptyContext) = ValidationContext.EmptyContext
 
   fun validate(value: T) = validate(value, ValidationContext.EmptyContext)

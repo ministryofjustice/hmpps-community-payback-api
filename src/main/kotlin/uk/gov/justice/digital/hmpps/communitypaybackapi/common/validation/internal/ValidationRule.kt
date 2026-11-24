@@ -6,7 +6,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Valida
 class ValidationRule<T, TContext : ValidationContext<T>>(
   private val assume: List<(value: T, ctx: TContext) -> Boolean?>,
   private val expect: (value: T, ctx: TContext) -> Boolean?,
-  private val type: Type,
+  val type: Type,
   private val field: String,
   private val code: String,
   private val getData: (value: T, ctx: TContext) -> Map<String, Any>,
