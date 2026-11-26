@@ -20,6 +20,7 @@ import org.springframework.web.multipart.support.MissingServletRequestPartExcept
 import org.springframework.web.servlet.resource.NoResourceFoundException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ApiResponse
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ApiResponseIssue
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Validated
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResult
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResultItem
 import uk.gov.justice.digital.hmpps.communitypaybackapi.controller.internal.NotFoundException
@@ -287,6 +288,89 @@ class ApiResponseTest {
       )
 
       val response = ApiResponse.fromValidationResult<AdjustmentDto>(validationResult)
+      assertThat(response.status).isEqualTo(HttpStatus.BAD_REQUEST.value())
+    }
+  }
+
+  @Nested
+  inner class FromValidated {
+    @Test
+    fun `returns a success for the Passed variant`() {
+      val validationWarnings = listOf(ValidationResultItem("$.reasonCode", "UNKNOWN_REASON_CODE", emptyMap()))
+      val validationResult = ValidationResult(
+        errors = emptyList(),
+        warnings = validationWarnings,
+      )
+      val expectedContent = AdjustmentDto.valid()
+      val validated = Validated.Passed(expectedContent, validationResult)
+
+      val expectedWarnings = listOf(ApiResponseIssue("$.reasonCode", "UNKNOWN_REASON_CODE", emptyMap()))
+      val response = ApiResponse.fromValidated(validated, HttpStatus.CREATED, HttpStatus.INTERNAL_SERVER_ERROR)
+
+      assertThat(response.userMessage).isNull()
+      assertThat(response.developerMessage).isNull()
+      assertThat(response.status).isEqualTo(HttpStatus.CREATED.value())
+      assertThat(response.success).isTrue
+      assertThat(response.content).isEqualTo(expectedContent)
+      assertThat(response.errors).isEmpty()
+      assertThat(response.warnings).isEqualTo(expectedWarnings)
+      assertThat(response.hasContent).isTrue
+      assertThat(response.hasErrors).isFalse
+      assertThat(response.hasWarnings).isTrue
+    }
+
+    @Test
+    fun `returns an error for the Failed variant`() {
+      val validationErrors = listOf(ValidationResultItem("$.reasonCode", "UNKNOWN_REASON_CODE", emptyMap()))
+      val validationResult = ValidationResult(
+        errors = validationErrors,
+        warnings = emptyList(),
+      )
+
+      val expectedErrors = listOf(ApiResponseIssue("$.reasonCode", "UNKNOWN_REASON_CODE", emptyMap()))
+      val validated = Validated.Failed<AdjustmentDto>(validationResult)
+      val response = ApiResponse.fromValidated(validated, HttpStatus.CREATED, HttpStatus.INTERNAL_SERVER_ERROR)
+
+      assertThat(response.userMessage).isNull()
+      assertThat(response.developerMessage).isNull()
+      assertThat(response.status).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value())
+      assertThat(response.success).isFalse
+      assertThat(response.content).isNull()
+      assertThat(response.errors).isEqualTo(expectedErrors)
+      assertThat(response.warnings).isEmpty()
+      assertThat(response.hasContent).isFalse
+      assertThat(response.hasErrors).isTrue
+      assertThat(response.hasWarnings).isFalse
+    }
+
+    @Test
+    fun `returns OK as default HTTP status for the Passed variant when content is provided`() {
+      val validationResult = ValidationResult.success()
+      val validated = Validated.Passed(AdjustmentDto.valid(), validationResult)
+
+      val response = ApiResponse.fromValidated(validated)
+      assertThat(response.status).isEqualTo(HttpStatus.OK.value())
+    }
+
+    @Test
+    fun `returns No Content as default HTTP status for the Passed variant when no content is provided`() {
+      val validationResult = ValidationResult.success()
+      val validated = Validated.Passed<AdjustmentDto>(null, validationResult)
+
+      val response = ApiResponse.fromValidated(validated)
+      assertThat(response.status).isEqualTo(HttpStatus.NO_CONTENT.value())
+    }
+
+    @Test
+    fun `returns Bad Request as default HTTP status for the Failed variant`() {
+      val validationErrors = listOf(ValidationResultItem("$.reasonCode", "UNKNOWN_REASON_CODE", emptyMap()))
+      val validationResult = ValidationResult(
+        errors = validationErrors,
+        warnings = emptyList(),
+      )
+      val validated = Validated.Failed<AdjustmentDto>(validationResult)
+
+      val response = ApiResponse.fromValidated(validated)
       assertThat(response.status).isEqualTo(HttpStatus.BAD_REQUEST.value())
     }
   }

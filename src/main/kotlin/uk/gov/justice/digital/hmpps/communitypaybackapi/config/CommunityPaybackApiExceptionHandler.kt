@@ -11,8 +11,10 @@ import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
 import org.springframework.web.multipart.support.MissingServletRequestPartException
 import org.springframework.web.servlet.resource.NoResourceFoundException
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ApiResponse
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ApiResponseEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ErrorResponse
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidatedException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.controller.internal.NotFoundException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.BadRequestException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.ConflictException
@@ -37,6 +39,10 @@ class CommunityPaybackApiExceptionHandler(
   fun validationError(e: Exception): ApiResponseEntity<Unit> = ErrorResponse(e)
     .toResponseEntity()
     .also { log.info("Validation exception: {}", e.message) }
+
+  @Suppress("unchecked_cast")
+  @ExceptionHandler(ValidatedException::class)
+  fun validatedException(e: ValidatedException): ApiResponseEntity<*> = ApiResponse.fromValidated(e.validated).toResponseEntity() as ApiResponseEntity<*>
 
   @ExceptionHandler(
     NoResourceFoundException::class,
