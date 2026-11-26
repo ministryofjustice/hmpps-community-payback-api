@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.event.EventListener
 import org.springframework.stereotype.Service
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.orThrow
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAdjustmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAdjustmentTypeDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectDto
@@ -107,7 +108,7 @@ class AutomatedTravelTimeService(
         ),
         username = username,
         adjustmentEventTriggerType = AdjustmentEventTriggerType.AUTOMATED_TRAVEL_TIME,
-      )
+      ).orThrow()
     } catch (exception: Exception) {
       val message = "Failed to create automated travel time adjustment for Delius appointment ${appointment.deliusId}"
       log.error(message, exception)
