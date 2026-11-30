@@ -156,7 +156,9 @@ class EteService(
     eteCourseCompletionEventId: UUID,
     courseCompletionResolution: CourseCompletionResolutionDto,
   ) {
-    val courseCompletionEvent = getEventOrError(eteCourseCompletionEventId)
+    val lockedEventId = eteCourseCompletionEventEntityRepository.findIdForUpdate(eteCourseCompletionEventId)
+      ?: error("Can't find course completion event $eteCourseCompletionEventId")
+    val courseCompletionEvent = getEventOrError(lockedEventId)
 
     val validationContext = CourseCompletionValidationContext(courseCompletionEvent)
     val validationResult = eteValidationService.validate(courseCompletionResolution, validationContext)

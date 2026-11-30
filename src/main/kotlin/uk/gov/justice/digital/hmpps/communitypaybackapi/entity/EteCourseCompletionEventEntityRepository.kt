@@ -16,6 +16,11 @@ interface EteCourseCompletionEventEntityRepository :
   JpaRepository<EteCourseCompletionEventEntity, UUID>,
   JpaSpecificationExecutor<EteCourseCompletionEventEntity> {
 
+  // Lock only the parent row, then load the entity in a separate query so its resolution
+  // reflects any transaction that committed while this query was waiting for the lock.
+  @Query(value = "SELECT id FROM ete_course_completion_events WHERE id = :id FOR UPDATE", nativeQuery = true)
+  fun findIdForUpdate(id: UUID): UUID?
+
   fun findAllWithFilters(
     providerCode: String,
     pduId: UUID?,
