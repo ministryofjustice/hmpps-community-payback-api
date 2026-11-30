@@ -108,6 +108,10 @@ adjustments:
     # Comma separated list of provider codes that automated travel time applies to
     provider-codes: N07 # London
 
+database:
+  # Maximum wait for a database lock in transactions that set one, e.g. course completion resolutions (ADR 0008).
+  lock-timeout: ${DATABASE_LOCK_TIMEOUT:30s}
+
 course:
   completions:
     visibility:

@@ -2,6 +2,7 @@ package uk.gov.justice.digital.hmpps.communitypaybackapi.service
 
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.dao.PessimisticLockingFailureException
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.repository.findByIdOrNull
@@ -19,6 +20,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.EteCourseCompletionE
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.EteCourseCompletionResolutionStatusDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.EteCourseCompletionShowCourseFailuresDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.BadRequestException
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.ConflictException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventTriggerType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntityRepository
@@ -32,6 +34,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.Communi
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.SpringEventPublisher
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.EteMappers
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toDto
+import java.time.Duration
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -49,7 +52,20 @@ class EteService(
   @Value("\${course.completions.auto-resolution.enabled:false}")
   private val courseCompletionAutoResolutionEnabled: Boolean,
   private val courseCompletionVisibilityConfig: CourseCompletionVisibilityConfig = CourseCompletionVisibilityConfig(),
+
+  /**
+   * How long a resolution waits for another resolution of the same course completion to finish.
+   * A waiter that times out gets a retryable 409, so this trades waiting time against holding a
+   * database connection behind a slow or hung lock holder. See ADR 0008.
+   */
+  @Value("\${database.lock-timeout:30s}")
+  private val lockTimeout: Duration = Duration.ofSeconds(30),
 ) {
+  init {
+    // PostgreSQL treats a lock_timeout of zero as no limit
+    require(lockTimeout.isPositive) { "database.lock-timeout must be positive" }
+  }
+
   companion object {
     const val ETE_ALLOWANCE_OF_TOTAL_REQUIREMENT = 0.3
     private val log = LoggerFactory.getLogger(EteService::class.java)
@@ -151,13 +167,18 @@ class EteService(
 
   fun getCourseCompletionDraftResolution(courseCompletionEventId: UUID): CourseCompletionDraftResolutionDto? = courseCompletionAutoResolutionService.getDraftResolutionForCourseCompletion(courseCompletionEventId)?.toDto()
 
+  /**
+   * Serialised per course completion by a row lock, see ADR 0008. This must be the outermost
+   * transaction: if the caller has already loaded the course completion in the same persistence
+   * context, the load after acquiring the lock returns that cached copy, and a resolution committed
+   * while waiting for the lock would not be seen.
+   */
   @Transactional
   fun recordCourseCompletionResolution(
     eteCourseCompletionEventId: UUID,
     courseCompletionResolution: CourseCompletionResolutionDto,
   ) {
-    val lockedEventId = eteCourseCompletionEventEntityRepository.findIdForUpdate(eteCourseCompletionEventId)
-      ?: error("Can't find course completion event $eteCourseCompletionEventId")
+    val lockedEventId = lockCourseCompletionForResolution(eteCourseCompletionEventId)
     val courseCompletionEvent = getEventOrError(lockedEventId)
 
     val validationContext = CourseCompletionValidationContext(courseCompletionEvent)
@@ -182,6 +203,19 @@ class EteService(
         triggeredBy = contextService.getUserName(),
       ),
     )
+  }
+
+  private fun lockCourseCompletionForResolution(eteCourseCompletionEventId: UUID): UUID {
+    eteCourseCompletionEventEntityRepository.setLockTimeoutForCurrentTransaction("${lockTimeout.toMillis()}ms")
+
+    val lockedEventId = try {
+      eteCourseCompletionEventEntityRepository.findIdForUpdate(eteCourseCompletionEventId)
+    } catch (e: PessimisticLockingFailureException) {
+      log.warn("Timed out waiting for lock on course completion event {}", eteCourseCompletionEventId, e)
+      throw ConflictException("Course completion $eteCourseCompletionEventId is being resolved by another request. Try again shortly.")
+    }
+
+    return lockedEventId ?: error("Can't find course completion event $eteCourseCompletionEventId")
   }
 
   @Suppress("detekt:ThrowsCount")

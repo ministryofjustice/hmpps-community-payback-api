@@ -39,7 +39,7 @@ The parameter is the course completion UUID. Lock the parent because it exists e
 
 Within `EteService.recordCourseCompletionResolution`, the sequence is:
 
-1. Begin the existing Spring `@Transactional` operation and acquire the parent row lock.
+1. Begin the existing Spring `@Transactional` operation, set a transaction-scoped lock wait limit and acquire the parent row lock.
 2. Load the completion and its resolution in a separate query after acquiring the lock.
 3. Apply the existing resolution validation. For credit-time submissions, an identical saved resolution returns successfully without changing an appointment; a different saved resolution is rejected.
 4. For an unresolved completion, create or update the appointment and save the resolution.
@@ -49,6 +49,19 @@ The separate read matters when a request waits for another transaction to commit
 
 Use an explicit native query returning only the UUID to lock the parent without fetching its relationships. This keeps lock acquisition separate from loading the eager PDU and optional resolution. Do not add JPA `@Lock` to this native query: the SQL already specifies the lock. An entity-returning JPQL query with `@Lock(PESSIMISTIC_WRITE)` would be an alternative requiring verification of its generated queries and relationship loading.
 
+`recordCourseCompletionResolution` must be the outermost transaction. If a caller has already loaded the completion in the same persistence context, the load after acquiring the lock returns that cached copy and would not see a resolution committed while waiting.
+
+### Lock wait limit
+
+Before locking, the transaction runs:
+
+```sql
+SELECT set_config('lock_timeout', :timeout, true);
+```
+
+The `true` argument scopes the setting to the current transaction. The limit is configured by `database.lock-timeout` (environment variable `DATABASE_LOCK_TIMEOUT`, default `30s`) and must be positive, because PostgreSQL treats zero as no limit. It applies only to transactions that set it; other database access is unaffected.
+
+If the lock is not acquired within the limit, PostgreSQL cancels the locking statement and the API returns HTTP 409 Conflict, asking the client to try again. A retry after the lock holder commits sees its resolution and receives the usual 204 or 400, so a timeout never causes a duplicate.
 All code paths that resolve a completion must follow this locking sequence. Keep the unique resolution constraint as a database backstop. No schema change is required.
 
 ## Alternatives considered
@@ -70,11 +83,11 @@ This supplements the idempotency filter rather than replacing it. The filter can
 
 ### Transaction duration and failure handling
 
-The row lock remains held during downstream calls. Slow Delius responses therefore increase transaction duration, and waiting requests occupy database connections. Lock wait duration and connection-pool pressure need consideration as usage grows.
+The row lock remains held during downstream calls. Slow Delius responses therefore increase transaction duration, and waiting requests occupy database connections for up to the lock wait limit. Connection-pool pressure needs consideration as usage grows.
 
 Commit or rollback releases the lock automatically. If an API process dies, PostgreSQL releases its locks when it detects that the database session has ended. A UI timeout alone does not end the backend transaction. A hung process with an open database connection can retain the lock until the transaction or session is ended.
 
-This change introduces no explicit lock-wait or transaction timeout. Deployment-level database settings may apply. Bounded downstream calls, suitable lock-wait limits, monitoring and an appropriately chosen idle-transaction timeout are separate operational hardening options. A lock-wait timeout limits the waiter; it does not terminate the transaction holding the lock.
+The lock wait limit bounds waiters only; it does not terminate the transaction holding the lock. This change introduces no transaction or idle-transaction timeout. Monitoring and an appropriately chosen idle-transaction timeout remain separate operational hardening options.
 
 ### External effects still require recovery
 
