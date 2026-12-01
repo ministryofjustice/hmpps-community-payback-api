@@ -63,7 +63,7 @@ class EteService(
 ) {
   init {
     // PostgreSQL treats a lock_timeout of zero as no limit
-    require(lockTimeout.isPositive) { "database.lock-timeout must be positive" }
+    require(lockTimeout.toMillis() > 0) { "database.lock-timeout must be positive" }
   }
 
   companion object {
