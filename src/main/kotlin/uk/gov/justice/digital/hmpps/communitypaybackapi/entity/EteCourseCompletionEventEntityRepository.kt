@@ -16,6 +16,16 @@ interface EteCourseCompletionEventEntityRepository :
   JpaRepository<EteCourseCompletionEventEntity, UUID>,
   JpaSpecificationExecutor<EteCourseCompletionEventEntity> {
 
+  // Lock only the parent row, then load the entity in a separate query so its resolution
+  // reflects any transaction that committed while this query was waiting for the lock.
+  @Query(value = "SELECT id FROM ete_course_completion_events WHERE id = :id FOR UPDATE", nativeQuery = true)
+  fun findIdForUpdate(id: UUID): UUID?
+
+  // Limit how long the current transaction waits for row locks. is_local = true scopes the
+  // setting to the current transaction, so it is reset on commit or rollback.
+  @Query(value = "SELECT set_config('lock_timeout', :timeout, true)", nativeQuery = true)
+  fun setLockTimeoutForCurrentTransaction(timeout: String): String
+
   fun findAllWithFilters(
     providerCode: String,
     pduId: UUID?,
