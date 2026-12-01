@@ -4,23 +4,33 @@ import io.mockk.every
 import io.mockk.impl.annotations.RelaxedMockK
 import io.mockk.junit5.MockKExtension
 import io.mockk.verify
+import io.mockk.verifyOrder
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
+import org.springframework.dao.CannotAcquireLockException
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.Pageable
 import org.springframework.data.repository.findByIdOrNull
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.atFirstSecondOfDay
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.atLastSecondOfDay
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResult
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionDontCreditTimeDetailsDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionTypeDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.EteCourseCompletionShowCourseFailuresDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.ConflictException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionDraftResolutionEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntityRepository.CourseFailureFilter
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntityRepository.ResolutionStatus
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventResolutionEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventResolutionRepository
+import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.listener.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.listener.EducationCourseCompletionMessage
@@ -32,6 +42,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.EteValidationSer
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.SpringEventPublisher
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.EteMappers
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toDto
+import java.time.Duration
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -62,7 +73,6 @@ class EteServiceTest {
 
   @RelaxedMockK
   lateinit var courseCompletionAutoResolutionService: CourseCompletionAutoResolutionService
-
   private lateinit var eteService: EteService
 
   @BeforeEach
@@ -78,6 +88,7 @@ class EteServiceTest {
       courseCompletionAutoResolutionService,
       courseCompletionAutoResolutionEnabled = false,
     )
+    every { eteCourseCompletionEventResolutionRepository.save(any<EteCourseCompletionEventResolutionEntity>()) } returnsArgument 0
   }
 
   @Nested
@@ -515,7 +526,7 @@ class EteServiceTest {
       val id = UUID.randomUUID()
       every { eteCourseCompletionEventEntityRepository.findByIdOrNull(id) } returns null
 
-      val exception = org.junit.jupiter.api.assertThrows<IllegalStateException> {
+      val exception = assertThrows<IllegalStateException> {
         eteService.getCourseCompletionBlock(id, 3)
       }
       assertThat(exception.message).isEqualTo("Can't find course completion event $id")
@@ -524,7 +535,7 @@ class EteServiceTest {
     @Test
     fun `should throw exception if block size is less than 1`() {
       val id = UUID.randomUUID()
-      val exception = org.junit.jupiter.api.assertThrows<IllegalArgumentException> {
+      val exception = assertThrows<IllegalArgumentException> {
         eteService.getCourseCompletionBlock(id, 0)
       }
       assertThat(exception.message).isEqualTo("blockSize must be greater than 0")
@@ -544,6 +555,108 @@ class EteServiceTest {
 
       assertThat(result).isNotNull
       assertThat(result!!.crn).isEqualTo(draftResolutionEntity.crn)
+    }
+  }
+
+  @Nested
+  inner class RecordCourseCompletionResolution {
+
+    private val courseCompletionEvent = EteCourseCompletionEventEntity.valid().copy(resolution = null)
+
+    private val dontCreditTimeResolution = CourseCompletionResolutionDto.valid().copy(
+      type = CourseCompletionResolutionTypeDto.DONT_CREDIT_TIME,
+      creditTimeDetails = null,
+      dontCreditTimeDetails = CourseCompletionDontCreditTimeDetailsDto.valid(),
+    )
+
+    @Test
+    fun `sets a lock timeout and locks the course completion before loading it`() {
+      val id = courseCompletionEvent.id
+      every { eteCourseCompletionEventEntityRepository.findIdForUpdate(id) } returns id
+      every { eteCourseCompletionEventEntityRepository.findByIdOrNull(id) } returns courseCompletionEvent
+      every { eteValidationService.validate(any(), any()) } returns ValidationResult(emptyList(), emptyList())
+
+      eteService.recordCourseCompletionResolution(id, dontCreditTimeResolution)
+
+      verifyOrder {
+        eteCourseCompletionEventEntityRepository.setLockTimeoutForCurrentTransaction("30000ms")
+        eteCourseCompletionEventEntityRepository.findIdForUpdate(id)
+        eteCourseCompletionEventEntityRepository.findByIdOrNull(id)
+        eteValidationService.validate(dontCreditTimeResolution, any())
+      }
+    }
+
+    @Test
+    fun `uses the configured lock timeout`() {
+      val id = courseCompletionEvent.id
+      every { eteCourseCompletionEventEntityRepository.findIdForUpdate(id) } returns id
+      every { eteCourseCompletionEventEntityRepository.findByIdOrNull(id) } returns courseCompletionEvent
+      every { eteValidationService.validate(any(), any()) } returns ValidationResult(emptyList(), emptyList())
+
+      eteService = EteService(
+        eteMappers,
+        eteCourseCompletionEventEntityRepository,
+        eteCourseCompletionEventResolutionRepository,
+        appointmentService,
+        eteValidationService,
+        contextService,
+        springEventPublisher,
+        courseCompletionAutoResolutionService,
+        courseCompletionAutoResolutionEnabled = false,
+        lockTimeout = Duration.ofMillis(1500),
+      )
+
+      eteService.recordCourseCompletionResolution(id, dontCreditTimeResolution)
+
+      verify { eteCourseCompletionEventEntityRepository.setLockTimeoutForCurrentTransaction("1500ms") }
+    }
+
+    @Test
+    fun `rejects a lock timeout that is not positive`() {
+      val exception = assertThrows<IllegalArgumentException> {
+        EteService(
+          eteMappers,
+          eteCourseCompletionEventEntityRepository,
+          eteCourseCompletionEventResolutionRepository,
+          appointmentService,
+          eteValidationService,
+          contextService,
+          springEventPublisher,
+          courseCompletionAutoResolutionService,
+          courseCompletionAutoResolutionEnabled = false,
+          lockTimeout = Duration.ZERO,
+        )
+      }
+
+      assertThat(exception.message).isEqualTo("database.lock-timeout must be positive")
+    }
+
+    @Test
+    fun `returns conflict without processing if the lock cannot be acquired in time`() {
+      val id = courseCompletionEvent.id
+      every {
+        eteCourseCompletionEventEntityRepository.findIdForUpdate(id)
+      } throws CannotAcquireLockException("canceling statement due to lock timeout")
+
+      val exception = assertThrows<ConflictException> {
+        eteService.recordCourseCompletionResolution(id, dontCreditTimeResolution)
+      }
+
+      assertThat(exception.message).contains(id.toString())
+      verify(exactly = 0) { eteValidationService.validate(any(), any()) }
+      verify(exactly = 0) { eteCourseCompletionEventResolutionRepository.save(any()) }
+    }
+
+    @Test
+    fun `throws if the course completion does not exist`() {
+      val id = UUID.randomUUID()
+      every { eteCourseCompletionEventEntityRepository.findIdForUpdate(id) } returns null
+
+      val exception = assertThrows<IllegalStateException> {
+        eteService.recordCourseCompletionResolution(id, dontCreditTimeResolution)
+      }
+
+      assertThat(exception.message).isEqualTo("Can't find course completion event $id")
     }
   }
 }
