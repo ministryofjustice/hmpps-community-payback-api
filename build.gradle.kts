@@ -2,7 +2,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 
 plugins {
-  id("uk.gov.justice.hmpps.gradle-spring-boot") version "11.0.15"
+  id("uk.gov.justice.hmpps.gradle-spring-boot") version "11.1.2"
   kotlin("plugin.spring") version "2.4.21"
   kotlin("plugin.jpa") version "2.4.21"
   id("dev.detekt") version "2.0.0-alpha.6"
@@ -25,7 +25,7 @@ dependencies {
 
   implementation("org.springframework.boot:spring-boot-starter-webflux")
   implementation("org.springframework.boot:spring-boot-starter-webclient")
-  implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0")
+  implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1")
   implementation("org.springframework.boot:spring-boot-starter-data-jpa")
   implementation("org.springframework.boot:spring-boot-starter-hateoas")
   implementation("org.springframework.boot:spring-boot-starter-cache")
@@ -35,8 +35,8 @@ dependencies {
 
   implementation("org.redisson:redisson-spring-boot-starter:4.8.0")
   implementation("com.github.ben-manes.caffeine:caffeine:3.3.1")
-  implementation("net.javacrumbs.shedlock:shedlock-spring:7.11.0")
-  implementation("net.javacrumbs.shedlock:shedlock-provider-redis-spring:7.11.0")
+  implementation("net.javacrumbs.shedlock:shedlock-spring:7.12.0")
+  implementation("net.javacrumbs.shedlock:shedlock-provider-redis-spring:7.12.0")
 
   implementation("com.googlecode.owasp-java-html-sanitizer:owasp-java-html-sanitizer:20260313.1")
 
