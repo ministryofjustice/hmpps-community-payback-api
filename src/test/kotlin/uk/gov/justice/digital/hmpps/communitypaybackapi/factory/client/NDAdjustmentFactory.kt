@@ -8,6 +8,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.randomPastLocalD
 import java.util.UUID
 
 fun NDAdjustment.Companion.valid() = NDAdjustment(
+  lastUpdatedBy = "test-user",
   id = Long.random(),
   reference = UUID.randomUUID(),
   type = NDAdjustmentType.entries.random(),

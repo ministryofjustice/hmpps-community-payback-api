@@ -46,6 +46,7 @@ fun NDAppointment.Companion.valid(ctx: ApplicationContext): NDAppointment {
 }
 
 fun NDAppointment.Companion.valid() = NDAppointment(
+  lastUpdatedBy = "test-user",
   id = Long.random(),
   reference = UUID.randomUUID(),
   version = UUID.randomUUID(),

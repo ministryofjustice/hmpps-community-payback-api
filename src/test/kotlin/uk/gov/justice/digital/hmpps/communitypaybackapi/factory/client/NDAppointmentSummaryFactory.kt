@@ -11,6 +11,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.randomLocalDate
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.randomLocalTime
 
 fun NDAppointmentSummary.Companion.valid() = NDAppointmentSummary(
+  lastUpdatedBy = "test-user",
   id = Long.random(),
   project = NDProjectAppointmentSummary.valid(),
   case = NDCaseSummary.valid(),

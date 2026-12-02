@@ -61,6 +61,7 @@ class SchedulingMappersTest {
     @Test
     fun `all fields populated`() {
       val result = NDSchedulingExistingAppointment(
+        lastUpdatedBy = "test-user",
         id = Long.random(),
         project = NDNameCode.valid().copy(
           code = "PROJ1",
@@ -85,6 +86,7 @@ class SchedulingMappersTest {
     @Test
     fun `only mandatory fields populated`() {
       val result = NDSchedulingExistingAppointment(
+        lastUpdatedBy = "test-user",
         id = Long.random(),
         project = NDNameCode.valid().copy(
           code = "PROJ1",

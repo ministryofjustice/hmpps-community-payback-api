@@ -508,6 +508,7 @@ class AppointmentMappersTest {
       val notes = "This is a test note"
 
       val deliusAppointment = NDAppointment(
+        lastUpdatedBy = "test-user",
         id = id,
         reference = communityPaybackId,
         version = version,
@@ -725,6 +726,7 @@ class AppointmentMappersTest {
 
       val result = service.toSummaryDto(
         appointmentSummary = NDAppointmentSummary(
+          lastUpdatedBy = "test-user",
           id = 1L,
           case = NDCaseSummary.valid().copy(crn = "CRN1"),
           outcome = NDContactOutcome.valid().copy(code = "OUTCOME1"),
