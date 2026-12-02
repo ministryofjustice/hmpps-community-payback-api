@@ -2,12 +2,14 @@ package uk.gov.justice.digital.hmpps.communitypaybackapi.config
 
 import io.swagger.v3.oas.models.Components
 import io.swagger.v3.oas.models.OpenAPI
+import io.swagger.v3.oas.models.Operation
 import io.swagger.v3.oas.models.info.Contact
 import io.swagger.v3.oas.models.info.Info
 import io.swagger.v3.oas.models.media.Content
 import io.swagger.v3.oas.models.media.MediaType
 import io.swagger.v3.oas.models.media.Schema
 import io.swagger.v3.oas.models.parameters.HeaderParameter
+import io.swagger.v3.oas.models.parameters.QueryParameter
 import io.swagger.v3.oas.models.responses.ApiResponse
 import io.swagger.v3.oas.models.security.SecurityScheme
 import io.swagger.v3.oas.models.servers.Server
@@ -74,6 +76,7 @@ class OpenApiConfiguration(buildProperties: BuildProperties) {
     .displayName("All Endpoints")
     .addOpenApiCustomizer(defaultErrorResponseCustomizer())
     .addOpenApiCustomizer(idempotencyKeyCustomizer())
+    .addOpenApiCustomizer(validatedCustomizer())
     .addOpenApiCustomizer(stableSchemaPropertiesOrderCustomizer())
     .addOpenApiCustomizer(stableSchemaOrderCustomizer())
     .build()
@@ -85,6 +88,7 @@ class OpenApiConfiguration(buildProperties: BuildProperties) {
     .pathsToMatch("/admin/**", "/common/**")
     .addOpenApiCustomizer(defaultErrorResponseCustomizer())
     .addOpenApiCustomizer(idempotencyKeyCustomizer())
+    .addOpenApiCustomizer(validatedCustomizer())
     .addOpenApiCustomizer(stableSchemaPropertiesOrderCustomizer())
     .addOpenApiCustomizer(stableSchemaOrderCustomizer())
     .build()
@@ -96,6 +100,7 @@ class OpenApiConfiguration(buildProperties: BuildProperties) {
     .pathsToMatch("/domain-event-details/**")
     .addOpenApiCustomizer(defaultErrorResponseCustomizer())
     .addOpenApiCustomizer(idempotencyKeyCustomizer())
+    .addOpenApiCustomizer(validatedCustomizer())
     .addOpenApiCustomizer(stableSchemaPropertiesOrderCustomizer())
     .addOpenApiCustomizer(stableSchemaOrderCustomizer())
     .build()
@@ -107,6 +112,7 @@ class OpenApiConfiguration(buildProperties: BuildProperties) {
     .pathsToMatch("/supervisor/**", "/common/**")
     .addOpenApiCustomizer(defaultErrorResponseCustomizer())
     .addOpenApiCustomizer(idempotencyKeyCustomizer())
+    .addOpenApiCustomizer(validatedCustomizer())
     .addOpenApiCustomizer(stableSchemaPropertiesOrderCustomizer())
     .addOpenApiCustomizer(stableSchemaOrderCustomizer())
     .build()
@@ -154,6 +160,27 @@ class OpenApiConfiguration(buildProperties: BuildProperties) {
           )
         }
       }
+    }
+  }
+
+  fun validatedCustomizer(): OpenApiCustomizer = OpenApiCustomizer { openApi: OpenAPI ->
+    val addConfirmWarningsQueryParam = { o: Operation ->
+      o.addParametersItem(
+        QueryParameter()
+          .required(false)
+          .description(
+            "This query parameter indicates that a user has confirmed that they wish to proceed despite any warnings that may be present.\n\n" +
+              "If present and set to `true` then validation rules for warnings will not be processed.",
+          )
+          .schema(Schema<Boolean>().also { it.addType("boolean") })
+          .name("confirmWarnings"),
+      )
+    }
+
+    openApi.paths.values.forEach { pathItem ->
+      pathItem.post?.let { addConfirmWarningsQueryParam(it) }
+      pathItem.put?.let { addConfirmWarningsQueryParam(it) }
+      pathItem.patch?.let { addConfirmWarningsQueryParam(it) }
     }
   }
 
