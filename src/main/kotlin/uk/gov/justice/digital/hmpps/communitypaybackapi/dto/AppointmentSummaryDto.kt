@@ -30,6 +30,7 @@ data class AppointmentSummaryDto(
   val projectTypeCode: String,
   val notes: String?,
   val adjustments: List<AdjustmentDto>,
+  val lastUpdatedBy: String,
 ) {
   fun hasOutcome() = contactOutcome != null
 

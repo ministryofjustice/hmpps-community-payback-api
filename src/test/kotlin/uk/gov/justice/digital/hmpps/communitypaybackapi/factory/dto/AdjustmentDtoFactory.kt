@@ -8,6 +8,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.randomPastLocalD
 import java.util.UUID.randomUUID
 
 fun AdjustmentDto.Companion.valid() = AdjustmentDto(
+  lastUpdatedBy = "test-user",
   deliusId = Long.random(),
   id = randomUUID(),
   date = randomPastLocalDate(),

@@ -580,6 +580,7 @@ class AppointmentMappersTest {
       val result = service.toDto(deliusAppointment, appointmentEntity, ProjectTypeEntity.valid(), emptyList())
 
       assertThat(result.id).isEqualTo(id)
+      assertThat(result.lastUpdatedBy).isEqualTo(deliusAppointment.lastUpdatedBy)
       assertThat(result.communityPaybackId).isEqualTo(communityPaybackId)
       assertThat(result.version).isEqualTo(version)
       assertThat(result.projectName).isEqualTo(projectName)
@@ -751,6 +752,7 @@ class AppointmentMappersTest {
         adjustments = emptyList(),
       )
 
+      assertThat(result.lastUpdatedBy).isEqualTo("test-user")
       assertThat(result.id).isEqualTo(1L)
       assertThat(result.contactOutcome?.name).isEqualTo("The outcome")
       assertThat(result.offender).isNotNull

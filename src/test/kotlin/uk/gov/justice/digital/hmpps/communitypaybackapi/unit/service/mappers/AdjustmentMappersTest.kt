@@ -35,6 +35,7 @@ class AdjustmentMappersTest {
 
       val result = adjustment.toDto()
 
+      assertThat(result.lastUpdatedBy).isEqualTo(adjustment.lastUpdatedBy)
       assertThat(result.deliusId).isEqualTo(adjustment.id)
       assertThat(result.id).isEqualTo(adjustment.reference)
       assertThat(result.date).isEqualTo(adjustment.date)

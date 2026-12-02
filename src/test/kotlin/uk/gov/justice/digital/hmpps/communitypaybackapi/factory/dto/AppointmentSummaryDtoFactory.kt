@@ -9,6 +9,7 @@ import java.time.LocalTime
 import kotlin.Long
 
 fun AppointmentSummaryDto.Companion.valid() = AppointmentSummaryDto(
+  lastUpdatedBy = "test-user",
   id = Long.random(),
   contactOutcome = ContactOutcomeDto.valid(),
   requirementMinutes = Int.random(),

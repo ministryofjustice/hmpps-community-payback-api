@@ -369,7 +369,7 @@ class AdjustmentServiceTest {
     fun `saves a new adjustment before linking its generated UUID`() {
       val imported = requireNotNull(importAdjustment())
       val generatedReference = requireNotNull(imported.id)
-      assertThat(imported).isEqualTo(adjustment.copy(reference = generatedReference).toDto())
+      assertThat(imported).isEqualTo(adjustment.copy(reference = generatedReference).toDto().copy(lastUpdatedBy = null))
 
       verifyOrder {
         adjustmentEntityRepository.saveAndFlush(savedAdjustment.copy(id = generatedReference))

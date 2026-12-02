@@ -12,6 +12,7 @@ data class AdjustmentDto(
   val amount: Duration,
   val reason: String,
   val reasonCode: String,
+  val lastUpdatedBy: String?,
 ) {
   companion object
 }

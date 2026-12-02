@@ -65,6 +65,7 @@ class AppointmentMappers(
 
     return AppointmentDto(
       id = deliusAppointment.id,
+      lastUpdatedBy = deliusAppointment.lastUpdatedBy,
       communityPaybackId = deliusAppointment.reference ?: appointmentEntity?.id,
       version = deliusAppointment.version,
       deliusEventNumber = deliusAppointment.event.number,
@@ -118,6 +119,7 @@ class AppointmentMappers(
     adjustments: List<NDAdjustment>,
   ) = AppointmentSummaryDto(
     id = appointmentSummary.id,
+    lastUpdatedBy = appointmentSummary.lastUpdatedBy,
     contactOutcome = appointmentSummary.outcome?.code?.let {
       val result = contactOutcomeEntityRepository.findByCode(it)
 

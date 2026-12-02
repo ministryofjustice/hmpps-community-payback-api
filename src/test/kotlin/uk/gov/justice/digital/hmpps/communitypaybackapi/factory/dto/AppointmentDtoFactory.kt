@@ -12,6 +12,7 @@ import kotlin.Long
 import kotlin.String
 
 fun AppointmentDto.Companion.valid() = AppointmentDto(
+  lastUpdatedBy = "test-user",
   id = Long.random(),
   communityPaybackId = UUID.randomUUID(),
   version = UUID.randomUUID(),

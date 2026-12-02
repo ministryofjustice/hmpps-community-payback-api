@@ -42,6 +42,7 @@ data class AppointmentDto(
   val sensitive: Boolean?,
   val alertActive: Boolean?,
   val adjustments: List<AdjustmentDto>,
+  val lastUpdatedBy: String,
 ) {
   companion object
 }
