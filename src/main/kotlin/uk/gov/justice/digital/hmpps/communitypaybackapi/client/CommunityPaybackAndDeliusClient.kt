@@ -234,6 +234,7 @@ data class NDAppointmentSummary(
   val daysOverdue: Int?,
   val notes: String?,
   val eventNumber: Int?,
+  val lastUpdatedBy: String,
 ) {
   fun hasOutcome() = outcome != null
 
@@ -284,6 +285,7 @@ data class NDAppointment(
   val notes: String?,
   val sensitive: Boolean?,
   val alertActive: Boolean?,
+  val lastUpdatedBy: String,
 ) {
   companion object
 }
@@ -618,6 +620,7 @@ data class NDSchedulingExistingAppointment(
   val outcome: NDCodeDescription?,
   val minutesCredited: Long?,
   val allocationId: Long?,
+  val lastUpdatedBy: String,
 ) {
   companion object
 }
@@ -702,6 +705,7 @@ data class NDAdjustment(
   val date: LocalDate,
   val reason: NDNameCode,
   val minutes: Int,
+  val lastUpdatedBy: String,
 ) {
   companion object
 }

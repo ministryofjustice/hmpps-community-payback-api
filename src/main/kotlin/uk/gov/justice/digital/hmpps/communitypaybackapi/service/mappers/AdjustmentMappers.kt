@@ -18,6 +18,7 @@ import java.util.UUID
 
 fun NDAdjustment.toDto(): AdjustmentDto = AdjustmentDto(
   deliusId = this.id,
+  lastUpdatedBy = this.lastUpdatedBy,
   id = this.reference,
   date = this.date,
   amount = when (this.type) {
@@ -30,6 +31,7 @@ fun NDAdjustment.toDto(): AdjustmentDto = AdjustmentDto(
 
 fun AdjustmentEntity.toDto(): AdjustmentDto = AdjustmentDto(
   deliusId = deliusId,
+  lastUpdatedBy = null,
   id = id,
   date = date,
   amount = when (type) {

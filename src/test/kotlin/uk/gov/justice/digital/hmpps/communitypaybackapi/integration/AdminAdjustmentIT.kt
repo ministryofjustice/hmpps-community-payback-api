@@ -452,7 +452,7 @@ class AdminAdjustmentIT : IntegrationTestBase() {
 
       val result = importAdjustment(adjustment.id).expectStatus().isOk.bodyAsObject<AdjustmentDto>()
       val uuid = requireNotNull(result.id)
-      assertThat(result).isEqualTo(adjustment.copy(reference = uuid).toDto())
+      assertThat(result).isEqualTo(adjustment.copy(reference = uuid).toDto().copy(lastUpdatedBy = null))
 
       CommunityPaybackAndDeliusMockServer.setupGetAdjustmentsResponse(CRN, DELIUS_EVENT_NUMBER, emptyList())
       assertThat(importAdjustment(adjustment.id).expectStatus().isOk.bodyAsObject<AdjustmentDto>()).isEqualTo(result)
@@ -507,7 +507,7 @@ class AdminAdjustmentIT : IntegrationTestBase() {
         .expectStatus().isOk
         .bodyAsObject<AdjustmentDto>()
 
-      assertThat(result).isEqualTo(adjustment.copy(reference = createEvent.id).toDto())
+      assertThat(result).isEqualTo(adjustment.copy(reference = createEvent.id).toDto().copy(lastUpdatedBy = null))
       val saved = requireNotNull(adjustmentEntityRepository.findByIdOrNull(createEvent.id))
       assertThat(saved.appointment?.id).isEqualTo(appointment.id)
       assertThat(adjustmentEventEntityRepository.findAll()).containsExactly(createEvent)

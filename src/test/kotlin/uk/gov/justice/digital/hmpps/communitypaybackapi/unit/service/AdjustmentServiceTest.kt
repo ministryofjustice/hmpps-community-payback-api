@@ -199,6 +199,7 @@ class AdjustmentServiceTest {
     fun `when pageable is provided, then apply paging and sorting`(sortField: String, direction: Sort.Direction, page: Int, expectedIds: List<UUID>) {
       val adjustments = listOf(
         NDAdjustment(
+          lastUpdatedBy = "test-user",
           id = 1L,
           reference = UUID(1L, 1L),
           type = NDAdjustmentType.NEGATIVE,
@@ -207,6 +208,7 @@ class AdjustmentServiceTest {
           minutes = 30,
         ),
         NDAdjustment(
+          lastUpdatedBy = "test-user",
           id = 2L,
           reference = UUID(2L, 2L),
           type = NDAdjustmentType.POSITIVE,
@@ -215,6 +217,7 @@ class AdjustmentServiceTest {
           minutes = 40,
         ),
         NDAdjustment(
+          lastUpdatedBy = "test-user",
           id = 3L,
           reference = UUID(3L, 3L),
           type = NDAdjustmentType.NEGATIVE,
@@ -223,6 +226,7 @@ class AdjustmentServiceTest {
           minutes = 20,
         ),
         NDAdjustment(
+          lastUpdatedBy = "test-user",
           id = 4L,
           reference = UUID(4L, 4L),
           type = NDAdjustmentType.POSITIVE,
@@ -231,6 +235,7 @@ class AdjustmentServiceTest {
           minutes = 60,
         ),
         NDAdjustment(
+          lastUpdatedBy = "test-user",
           id = 5L,
           reference = UUID(5L, 5L),
           type = NDAdjustmentType.NEGATIVE,
@@ -239,6 +244,7 @@ class AdjustmentServiceTest {
           minutes = 80,
         ),
         NDAdjustment(
+          lastUpdatedBy = "test-user",
           id = 6L,
           reference = UUID(6L, 6L),
           type = NDAdjustmentType.POSITIVE,
@@ -247,6 +253,7 @@ class AdjustmentServiceTest {
           minutes = 70,
         ),
         NDAdjustment(
+          lastUpdatedBy = "test-user",
           id = 7L,
           reference = UUID(7L, 7L),
           type = NDAdjustmentType.NEGATIVE,
@@ -255,6 +262,7 @@ class AdjustmentServiceTest {
           minutes = 50,
         ),
         NDAdjustment(
+          lastUpdatedBy = "test-user",
           id = 8L,
           reference = UUID(8L, 8L),
           type = NDAdjustmentType.POSITIVE,
@@ -361,7 +369,7 @@ class AdjustmentServiceTest {
     fun `saves a new adjustment before linking its generated UUID`() {
       val imported = requireNotNull(importAdjustment())
       val generatedReference = requireNotNull(imported.id)
-      assertThat(imported).isEqualTo(adjustment.copy(reference = generatedReference).toDto())
+      assertThat(imported).isEqualTo(adjustment.copy(reference = generatedReference).toDto().copy(lastUpdatedBy = null))
 
       verifyOrder {
         adjustmentEntityRepository.saveAndFlush(savedAdjustment.copy(id = generatedReference))

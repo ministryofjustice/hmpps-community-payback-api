@@ -508,6 +508,7 @@ class AppointmentMappersTest {
       val notes = "This is a test note"
 
       val deliusAppointment = NDAppointment(
+        lastUpdatedBy = "test-user",
         id = id,
         reference = communityPaybackId,
         version = version,
@@ -579,6 +580,7 @@ class AppointmentMappersTest {
       val result = service.toDto(deliusAppointment, appointmentEntity, ProjectTypeEntity.valid(), emptyList())
 
       assertThat(result.id).isEqualTo(id)
+      assertThat(result.lastUpdatedBy).isEqualTo(deliusAppointment.lastUpdatedBy)
       assertThat(result.communityPaybackId).isEqualTo(communityPaybackId)
       assertThat(result.version).isEqualTo(version)
       assertThat(result.projectName).isEqualTo(projectName)
@@ -725,6 +727,7 @@ class AppointmentMappersTest {
 
       val result = service.toSummaryDto(
         appointmentSummary = NDAppointmentSummary(
+          lastUpdatedBy = "test-user",
           id = 1L,
           case = NDCaseSummary.valid().copy(crn = "CRN1"),
           outcome = NDContactOutcome.valid().copy(code = "OUTCOME1"),
@@ -749,6 +752,7 @@ class AppointmentMappersTest {
         adjustments = emptyList(),
       )
 
+      assertThat(result.lastUpdatedBy).isEqualTo("test-user")
       assertThat(result.id).isEqualTo(1L)
       assertThat(result.contactOutcome?.name).isEqualTo("The outcome")
       assertThat(result.offender).isNotNull

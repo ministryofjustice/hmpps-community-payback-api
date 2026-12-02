@@ -13,6 +13,7 @@ fun NDSchedulingExistingAppointment.Companion.valid(): NDSchedulingExistingAppoi
   val endTime = startTime.plusSeconds(Long.random(0, 60 * 60 * 12))
 
   return NDSchedulingExistingAppointment(
+    lastUpdatedBy = "test-user",
     id = Long.random(),
     project = NDNameCode(String.random(20), String.random(5)),
     date = randomLocalDate(),
