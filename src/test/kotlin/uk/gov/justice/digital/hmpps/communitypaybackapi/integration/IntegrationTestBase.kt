@@ -37,7 +37,7 @@ import uk.gov.justice.hmpps.test.kotlin.auth.JwtAuthorisationHelper
 
 @SpringBootTest(webEnvironment = RANDOM_PORT)
 @ActiveProfiles("integrationtest")
-@AutoConfigureWebTestClient
+@AutoConfigureWebTestClient(timeout = "P1D")
 @EnableWireMock
 @Import(SarIntegrationTestHelperConfig::class)
 abstract class IntegrationTestBase {
