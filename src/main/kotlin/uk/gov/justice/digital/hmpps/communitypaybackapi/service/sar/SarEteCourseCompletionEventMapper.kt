@@ -21,7 +21,8 @@ fun EteCourseCompletionEventEntity.toSarEntry() = mapOf(
       "decision" to resolution.name,
       "recordedAt" to createdAt,
       "recordedByUsername" to createdByUsername,
-      "appointmentCreated" to (deliusAppointmentCreated == true),
+      // a split course completion can update the selected appointment and create others
+      "appointmentCreated" to (deliusAppointmentCreated == true || deliusAppointmentIds.size > 1),
       "appointmentUpdated" to (deliusAppointmentCreated == false),
       "minutesCredited" to minutesCredited,
       "notes" to notes,
