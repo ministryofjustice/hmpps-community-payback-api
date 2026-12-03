@@ -1,14 +1,23 @@
 package uk.gov.justice.digital.hmpps.communitypaybackapi.integration
 
+import com.github.tomakehurst.wiremock.client.WireMock
+import com.github.tomakehurst.wiremock.client.WireMock.containing
+import com.github.tomakehurst.wiremock.client.WireMock.equalTo
+import com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath
+import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
+import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.getBean
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.hateoas.PagedModel
 import org.springframework.http.MediaType
@@ -32,7 +41,9 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionReco
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionTypeDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.EteCourseCompletionEventDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.CommunityCampusPduEntityRepository
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionDraftResolutionEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionDraftResolutionRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntity
@@ -56,6 +67,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.integration.wiremock.Com
 import uk.gov.justice.digital.hmpps.communitypaybackapi.integration.wiremock.CommunityPaybackAndDeliusMockServer.ExpectedAppointmentUpdate
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentIdGenerator
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -811,6 +823,112 @@ class AdminCourseCompletionIT : IntegrationTestBase() {
 
       val resolutionEntity = eteCourseCompletionEventEntityRepository.findByIdOrNull(eventEntity.id)!!.resolution!!
       assertThat(resolutionEntity.resolution).isEqualTo(EteCourseCompletionResolution.CREDIT_TIME)
+    }
+
+    @ParameterizedTest(name = "{0} minutes credits {2} appointment(s) of {1} minutes on the same date")
+    @CsvSource(
+      "90, 90, 1, 13:30, 15:00",
+      "1380, 1380, 1, 00:01, 23:01",
+      "1438, 1438, 1, 00:01, 23:59",
+      "1439, 1439, 1, 00:00, 23:59",
+      "1440, 720, 2, 03:00, 15:00",
+      "1500, 750, 2, 02:30, 15:00",
+      "1800, 900, 2, 00:00, 15:00",
+      "2880, 960, 3, 00:01, 16:01",
+      "3000, 1000, 3, 00:01, 16:41",
+    )
+    fun `should credit the full course completion duration across same date appointments`(
+      minutesToCredit: Long,
+      minutesPerAppointment: Long,
+      appointmentCount: Int,
+      expectedStartTime: LocalTime,
+      expectedEndTime: LocalTime,
+    ) {
+      val date = LocalDate.of(2026, 1, 30)
+      val eventEntity = eteCourseCompletionEventEntityRepository.save(
+        EteCourseCompletionEventEntity.valid(ctx).copy(
+          completionDateTime = OffsetDateTime.parse("2026-01-30T15:00:00Z"),
+        ),
+      )
+      val resolution = CourseCompletionResolutionDto.valid(ctx).copy(
+        type = CourseCompletionResolutionTypeDto.CREDIT_TIME,
+        crn = CRN,
+        creditTimeDetails = CourseCompletionCreditTimeDetailsDto.valid(ctx).copy(
+          date = date,
+          deliusEventNumber = DELIUS_EVENT_NUMBER,
+          appointmentIdToUpdate = null,
+          projectCode = PROJECT_CODE,
+          minutesToCredit = minutesToCredit,
+          contactOutcomeCode = ContactOutcomeEntity.CODE_ATTENDED_COMPLIED,
+          notes = "Credit the full course completion duration",
+        ),
+      )
+      val appointmentIds = List(appointmentCount) { UUID.randomUUID() }
+      doReturn(appointmentIds.first(), *appointmentIds.drop(1).toTypedArray()).whenever(appointmentIdGenerator).generateId(any())
+      appointmentIds.forEach { CommunityPaybackAndDeliusMockServer.setupDeleteAppointmentResponse(it) }
+      CommunityPaybackAndDeliusMockServer.Aggregates.setupGetDataMocksForCreateAppointment(
+        crn = CRN,
+        eventNumber = DELIUS_EVENT_NUMBER,
+        project = NDProject.valid(ctx).copy(code = PROJECT_CODE, actualEndDateExclusive = null),
+      )
+      CommunityPaybackAndDeliusMockServer.setupGetUpwDetailsSummaryResponse(
+        crn = CRN,
+        case = NDCaseSummary.valid().copy(crn = CRN),
+        unpaidWorkDetails = listOf(
+          NDUpwDetails.valid().copy(
+            eventNumber = DELIUS_EVENT_NUMBER,
+            sentenceDate = date.minusYears(1),
+            requiredMinutes = 18000,
+            completedMinutes = 0,
+            adjustments = 0,
+            completedEteMinutes = 0,
+          ),
+        ),
+      )
+      CommunityPaybackAndDeliusMockServer.setupPostAppointmentsResponse(projectCode = PROJECT_CODE, appointmentCount = appointmentCount)
+
+      webTestClient.post()
+        .uri("/admin/course-completions/${eventEntity.id}/resolution")
+        .addAdminUiAuthHeader("theusername")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(resolution)
+        .exchange()
+        .expectStatus()
+        .isNoContent
+
+      CommunityPaybackAndDeliusMockServer.verifyPostAppointmentsRequest(
+        projectCode = PROJECT_CODE,
+        expectedAppointments = List(appointmentCount) {
+          ExpectedAppointmentCreate(
+            crn = CRN,
+            eventNumber = DELIUS_EVENT_NUMBER,
+            date = date,
+            startTime = expectedStartTime,
+            endTime = expectedEndTime,
+          )
+        },
+      )
+      val request = postRequestedFor(urlEqualTo("/community-payback-and-delius/projects/$PROJECT_CODE/appointments"))
+        .withRequestBody(matchingJsonPath("$.appointments.length()", equalTo(appointmentCount.toString())))
+      appointmentIds.forEachIndexed { index, appointmentId ->
+        request
+          .withRequestBody(matchingJsonPath("$.appointments[$index].reference", equalTo(appointmentId.toString())))
+          .withRequestBody(matchingJsonPath("$.appointments[$index].minutesCredited", equalTo(minutesPerAppointment.toString())))
+          .withRequestBody(matchingJsonPath("$.appointments[$index].notes", containing("Credit the full course completion duration")))
+        if (appointmentCount > 1) {
+          request.withRequestBody(matchingJsonPath("$.appointments[$index].notes", containing("Course completion appointment ${index + 1} of $appointmentCount")))
+        }
+      }
+      WireMock.verify(1, request)
+      val appointments = ctx.getBean<AppointmentEntityRepository>().findAll()
+      assertThat(appointments.map { it.id }).containsExactlyInAnyOrderElementsOf(appointmentIds)
+      assertThat(appointments).allSatisfy { assertThat(it.date).isEqualTo(date) }
+      val resolutionEntity = eteCourseCompletionEventEntityRepository.findByIdOrNull(eventEntity.id)!!.resolution!!
+      assertThat(resolutionEntity.resolution).isEqualTo(EteCourseCompletionResolution.CREDIT_TIME)
+      assertThat(resolutionEntity.minutesCredited).isEqualTo(minutesToCredit)
+      assertThat(resolutionEntity.deliusAppointmentCreated).isTrue()
+      assertThat(resolutionEntity.deliusAppointmentId).isIn(appointments.map { it.deliusId })
+      assertThat(resolutionEntity.notes).isEqualTo("Credit the full course completion duration")
     }
 
     @Test

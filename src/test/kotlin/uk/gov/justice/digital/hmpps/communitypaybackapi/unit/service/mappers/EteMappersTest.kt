@@ -43,9 +43,11 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.listener.EducationCourse
 import uk.gov.justice.digital.hmpps.communitypaybackapi.listener.EducationCourseCompletionStatus
 import uk.gov.justice.digital.hmpps.communitypaybackapi.listener.EducationCourseMessageAttributes
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ContextService
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.DefaultAppointmentIdGenerator
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.EteMappers
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.EteMappers.Companion.DEFAULT_APPOINTMENT_START_TIME
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toDto
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
@@ -99,12 +101,56 @@ class EteMappersTest {
   }
 
   @Nested
+  inner class SplitCreditTimeResolution {
+    @ParameterizedTest
+    @CsvSource("1,1", "1438,1", "1439,1", "1440,2", "1500,2", "1501,2", "1800,2", "2880,3", "3000,3")
+    fun `preserves all credited minutes in distinct same date appointments`(minutes: Long, count: Int) {
+      val details = CourseCompletionCreditTimeDetailsDto.valid().copy(minutesToCredit = minutes, notes = "User notes")
+      val resolution = CourseCompletionResolutionDto.valid().copy(creditTimeDetails = details)
+      val event = EteCourseCompletionEventEntity.valid()
+      setupGetAllAttemptsForCourseCompletionEvent(event)
+
+      val parts = mapper.splitCreditTimeResolution(resolution)
+      val appointments = parts.map { mapper.toCreateAppointmentDto(it, event) }
+
+      assertThat(parts).hasSize(count)
+      assertThat(parts.sumOf { it.creditTimeDetails!!.minutesToCredit }).isEqualTo(minutes)
+      assertThat(appointments.map { DefaultAppointmentIdGenerator().generateId(it) }.distinct()).hasSize(count)
+      assertThat(appointments.sumOf { Duration.between(it.startTime, it.endTime).toMinutes() }).isEqualTo(minutes)
+      assertThat(appointments).allSatisfy {
+        assertThat(it.date).isEqualTo(details.date)
+        assertThat(it.endTime).isAfter(it.startTime)
+        assertThat(it.notes).contains("User notes")
+      }
+      assertThat(parts.first().creditTimeDetails!!.appointmentIdToUpdate).isEqualTo(details.appointmentIdToUpdate)
+      assertThat(parts.drop(1)).allSatisfy { assertThat(it.creditTimeDetails!!.appointmentIdToUpdate).isNull() }
+      if (count == 1) assertThat(parts.single()).isEqualTo(resolution)
+    }
+
+    @Test
+    fun `splits 25 hours evenly and labels the appointments`() {
+      val resolution = CourseCompletionResolutionDto.valid().copy(
+        creditTimeDetails = CourseCompletionCreditTimeDetailsDto.valid().copy(minutesToCredit = 1500, notes = null),
+      )
+
+      val parts = mapper.splitCreditTimeResolution(resolution)
+
+      assertThat(parts.map { it.creditTimeDetails!!.minutesToCredit }).containsExactly(750L, 750L)
+      assertThat(parts.map { it.creditTimeDetails!!.notes }).containsExactly(
+        "Course completion appointment 1 of 2",
+        "Course completion appointment 2 of 2",
+      )
+    }
+  }
+
+  @Nested
   inner class EntityToCreateAppointmentDto {
 
     val baselineCreditTimeDetailsDto = CourseCompletionCreditTimeDetailsDto.valid().copy(
       projectCode = PROJECT_CODE,
       deliusEventNumber = DELIUS_EVENT_NUMBER,
       contactOutcomeCode = CONTACT_OUTCOME_CODE,
+      minutesToCredit = 60,
     )
 
     val baselineCourseCompletionResolution = CourseCompletionResolutionDto.valid().copy(
@@ -305,6 +351,7 @@ class EteMappersTest {
         projectCode = PROJECT_CODE,
         deliusEventNumber = DELIUS_EVENT_NUMBER,
         contactOutcomeCode = CONTACT_OUTCOME_CODE,
+        minutesToCredit = 60,
       ),
     )
 

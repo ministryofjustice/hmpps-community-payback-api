@@ -3,6 +3,8 @@ package uk.gov.justice.digital.hmpps.communitypaybackapi.unit.service
 import io.mockk.every
 import io.mockk.impl.annotations.RelaxedMockK
 import io.mockk.junit5.MockKExtension
+import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import io.mockk.verifyOrder
 import org.assertj.core.api.Assertions.assertThat
@@ -18,11 +20,16 @@ import org.springframework.data.repository.findByIdOrNull
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.atFirstSecondOfDay
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.atLastSecondOfDay
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResult
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionCreditTimeDetailsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionDontCreditTimeDetailsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionTypeDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentsDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreatedAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.EteCourseCompletionShowCourseFailuresDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.ConflictException
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventTriggerType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionDraftResolutionEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntityRepository
@@ -89,6 +96,92 @@ class EteServiceTest {
       courseCompletionAutoResolutionEnabled = false,
     )
     every { eteCourseCompletionEventResolutionRepository.save(any<EteCourseCompletionEventResolutionEntity>()) } returnsArgument 0
+  }
+
+  @Nested
+  inner class SplitCourseCompletionResolution {
+    private val event = EteCourseCompletionEventEntity.valid()
+    private val details = CourseCompletionCreditTimeDetailsDto.valid().copy(
+      minutesToCredit = 1500,
+      appointmentIdToUpdate = null,
+      date = LocalDate.of(2026, 1, 20),
+    )
+    private val resolution = CourseCompletionResolutionDto.valid().copy(
+      type = CourseCompletionResolutionTypeDto.CREDIT_TIME,
+      creditTimeDetails = details,
+    )
+    private val saved = slot<EteCourseCompletionEventResolutionEntity>()
+
+    @BeforeEach
+    fun setUpSplitResolution() {
+      eteMappers = EteMappers(contextService, mockk(relaxed = true), mockk(relaxed = true), eteCourseCompletionEventEntityRepository)
+      setUp()
+      every { eteCourseCompletionEventEntityRepository.findIdForUpdate(event.id) } returns event.id
+      every { eteCourseCompletionEventEntityRepository.findByIdOrNull(event.id) } returns event
+      every { eteCourseCompletionEventEntityRepository.findAllWithFilters(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns PageImpl(listOf(event))
+      every { eteValidationService.validate(any(), any()) } returns ValidationResult.success()
+      every { eteCourseCompletionEventResolutionRepository.save(capture(saved)) } answers { firstArg() }
+    }
+
+    @Test
+    fun `credits 25 hours by creating two appointments on the same date`() {
+      val batch = slot<CreateAppointmentsDto>()
+      every { appointmentService.createAppointmentsForProject(capture(batch), any()) } returns listOf(
+        CreatedAppointmentDto(UUID.randomUUID(), 456L),
+        CreatedAppointmentDto(UUID.randomUUID(), 789L),
+      )
+
+      eteService.recordCourseCompletionResolution(event.id, resolution)
+
+      assertThat(batch.captured.appointments).hasSize(2)
+      assertThat(batch.captured.appointments.distinct()).hasSize(2)
+      assertThat(batch.captured.appointments).allSatisfy {
+        assertThat(it.date).isEqualTo(details.date)
+        assertThat(Duration.between(it.startTime, it.endTime).toMinutes()).isEqualTo(750L)
+      }
+      verify(exactly = 1) {
+        appointmentService.createAppointmentsForProject(
+          any(),
+          match {
+            it.triggerType == AppointmentEventTriggerType.ETE_COURSE_COMPLETION_RESOLUTION && it.triggeredBy == saved.captured.id.toString()
+          },
+        )
+      }
+      verify(exactly = 0) { appointmentService.updateAppointment(any(), any(), any()) }
+      assertThat(saved.captured.minutesCredited).isEqualTo(1500L)
+      assertThat(saved.captured.deliusAppointmentId).isEqualTo(456L)
+      assertThat(saved.captured.notes).isEqualTo(details.notes)
+    }
+
+    @Test
+    fun `credits 25 hours by updating an existing appointment and creating another on the same date`() {
+      val existing = AppointmentDto.valid()
+      every { appointmentService.getAppointment(any()) } returns existing
+      every { appointmentService.createAppointment(any(), any()) } returns CreatedAppointmentDto(UUID.randomUUID(), 456L)
+      val updateResolution = resolution.copy(creditTimeDetails = details.copy(appointmentIdToUpdate = 123L))
+
+      eteService.recordCourseCompletionResolution(event.id, updateResolution)
+
+      verify(exactly = 1) {
+        appointmentService.updateAppointment(
+          existing,
+          match {
+            it.date == details.date && Duration.between(it.startTime, it.endTime).toMinutes() == 750L
+          },
+          match { it.triggeredBy == saved.captured.id.toString() },
+        )
+        appointmentService.createAppointment(
+          match {
+            it.date == details.date && Duration.between(it.startTime, it.endTime).toMinutes() == 750L
+          },
+          match { it.triggeredBy == saved.captured.id.toString() },
+        )
+      }
+      verify(exactly = 0) { appointmentService.createAppointmentsForProject(any(), any()) }
+      assertThat(saved.captured.minutesCredited).isEqualTo(1500L)
+      assertThat(saved.captured.deliusAppointmentId).isEqualTo(123L)
+      assertThat(saved.captured.notes).isEqualTo(details.notes)
+    }
   }
 
   @Nested

@@ -42,6 +42,33 @@ class EteMappers(
 
   companion object {
     val DEFAULT_APPOINTMENT_START_TIME: LocalTime = LocalTime.of(0, 1)
+    private const val MAX_APPOINTMENT_MINUTES = 1439
+  }
+
+  // A same-day appointment must end after it starts; 24 hours cannot be represented by LocalTime.
+  fun splitCreditTimeResolution(resolution: CourseCompletionResolutionDto): List<CourseCompletionResolutionDto> {
+    val details = requireNotNull(resolution.creditTimeDetails)
+    require(details.minutesToCredit > 0) { "Minutes to credit must be positive" }
+    val appointmentCount = Math.toIntExact((details.minutesToCredit - 1) / MAX_APPOINTMENT_MINUTES + 1)
+    val minutesPerAppointment = details.minutesToCredit / appointmentCount
+    val remainingMinutes = details.minutesToCredit % appointmentCount
+
+    return List(appointmentCount) { index ->
+      resolution.copy(
+        creditTimeDetails = details.copy(
+          minutesToCredit = minutesPerAppointment + if (index < remainingMinutes) 1 else 0,
+          notes = if (appointmentCount == 1) {
+            details.notes
+          } else {
+            listOfNotNull(
+              details.notes?.takeIf { it.isNotBlank() },
+              "Course completion appointment ${index + 1} of $appointmentCount",
+            ).joinToString("\n")
+          },
+          appointmentIdToUpdate = details.appointmentIdToUpdate.takeIf { index == 0 },
+        ),
+      )
+    }
   }
 
   fun toCreateAppointmentDto(
@@ -122,10 +149,12 @@ class EteMappers(
   }.trimEnd()
 
   private fun calculateAppointmentTimes(minutesToCredit: Long, courseCompletionEvent: EteCourseCompletionEventEntity): Pair<LocalTime, LocalTime> {
+    require(minutesToCredit in 1..MAX_APPOINTMENT_MINUTES) { "Appointment duration must be between 1 and $MAX_APPOINTMENT_MINUTES minutes" }
     val endTime = courseCompletionEvent.completionDateTime.toLocalTimeEuropeLondon()
     val creditLimit = ChronoUnit.MINUTES.between(LocalTime.MIDNIGHT, endTime)
     return if (minutesToCredit > creditLimit) {
-      Pair(DEFAULT_APPOINTMENT_START_TIME, DEFAULT_APPOINTMENT_START_TIME.plusMinutes(minutesToCredit))
+      val startTime = if (minutesToCredit == MAX_APPOINTMENT_MINUTES.toLong()) LocalTime.MIDNIGHT else DEFAULT_APPOINTMENT_START_TIME
+      Pair(startTime, startTime.plusMinutes(minutesToCredit))
     } else {
       Pair(endTime.minusMinutes(minutesToCredit), endTime)
     }
