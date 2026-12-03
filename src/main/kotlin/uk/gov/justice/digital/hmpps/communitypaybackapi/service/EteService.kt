@@ -15,6 +15,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionDraf
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionRecommendationDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionTypeDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.DeliusAppointmentIdDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.EteCourseCompletionEventDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.EteCourseCompletionResolutionStatusDto
@@ -239,32 +240,42 @@ class EteService(
       triggeredBy = resolutionId.toString(),
     )
 
-    val deliusAppointmentId = if (courseCompletionResolution.creditTimeDetails!!.appointmentIdToUpdate == null) {
-      appointmentService.createAppointment(
-        appointment = eteMapper.toCreateAppointmentDto(
-          courseCompletionResolution = courseCompletionResolution,
-          courseCompletionEvent = courseCompletionEvent,
-        ),
-        trigger = appointmentEventTrigger,
-      ).deliusId
-    } else {
+    val creditTimeDetails = requireNotNull(courseCompletionResolution.creditTimeDetails)
+    val appointmentResolutions = eteMapper.splitCreditTimeResolution(courseCompletionResolution)
+    val primaryResolution = appointmentResolutions.first()
+    val existingAppointment = creditTimeDetails.appointmentIdToUpdate?.let {
       val appointmentId = DeliusAppointmentIdDto(
-        projectCode = courseCompletionResolution.creditTimeDetails.projectCode,
-        deliusAppointmentId = courseCompletionResolution.creditTimeDetails.appointmentIdToUpdate,
+        projectCode = creditTimeDetails.projectCode,
+        deliusAppointmentId = it,
       )
-      val existingAppointment = appointmentService.getAppointment(appointmentId) ?: badRequest("Appointment not found with ID '$appointmentId'")
+      appointmentService.getAppointment(appointmentId) ?: badRequest("Appointment not found with ID '$appointmentId'")
+    }
+    val appointmentsToCreate = appointmentResolutions.filter { it.creditTimeDetails!!.appointmentIdToUpdate == null }
+      .map { eteMapper.toCreateAppointmentDto(it, courseCompletionEvent) }
 
+    val createdAppointments = when (appointmentsToCreate.size) {
+      0 -> emptyList()
+      1 -> listOf(appointmentService.createAppointment(appointmentsToCreate.single(), appointmentEventTrigger))
+      else -> appointmentService.createAppointmentsForProject(
+        CreateAppointmentsDto(creditTimeDetails.projectCode, appointmentsToCreate),
+        appointmentEventTrigger,
+      )
+    }
+
+    val deliusAppointmentId = if (creditTimeDetails.appointmentIdToUpdate == null) {
+      createdAppointments.first().deliusId
+    } else {
       appointmentService.updateAppointment(
-        existingAppointment = existingAppointment,
+        existingAppointment = requireNotNull(existingAppointment),
         update = eteMapper.toUpdateAppointmentDto(
-          courseCompletionResolution = courseCompletionResolution,
+          courseCompletionResolution = primaryResolution,
           courseCompletionEvent = courseCompletionEvent,
           existingAppointment = existingAppointment,
         ),
         trigger = appointmentEventTrigger,
       )
 
-      courseCompletionResolution.creditTimeDetails.appointmentIdToUpdate
+      creditTimeDetails.appointmentIdToUpdate
     }
 
     eteCourseCompletionEventResolutionRepository.save(
