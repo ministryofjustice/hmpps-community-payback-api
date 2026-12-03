@@ -864,7 +864,7 @@ class AdminCourseCompletionIT : IntegrationTestBase() {
         ),
       )
       val appointmentIds = List(appointmentCount) { UUID.randomUUID() }
-      doReturn(appointmentIds.first(), *appointmentIds.drop(1).toTypedArray()).whenever(appointmentIdGenerator).generateId(any())
+      doReturn(*appointmentIds.toTypedArray()).whenever(appointmentIdGenerator).generateId(any())
       appointmentIds.forEach { CommunityPaybackAndDeliusMockServer.setupDeleteAppointmentResponse(it) }
       CommunityPaybackAndDeliusMockServer.Aggregates.setupGetDataMocksForCreateAppointment(
         crn = CRN,
