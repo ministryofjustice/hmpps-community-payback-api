@@ -2,6 +2,7 @@ package uk.gov.justice.digital.hmpps.communitypaybackapi.service
 
 import org.springframework.stereotype.Service
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.onOrAfter
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationBehaviour
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationContext
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidatorWithContext
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentCommandDto
@@ -24,12 +25,13 @@ import java.time.Duration
 import java.time.LocalDateTime
 
 abstract class AppointmentValidationService<T : AppointmentCommandDto, TContext : AppointmentValidationContext>(
+  validationBehaviour: ValidationBehaviour,
   protected val contactOutcomeEntityRepository: ContactOutcomeEntityRepository,
   protected val offenderService: OffenderService,
   protected val projectService: ProjectService,
   protected val providerService: ProviderService,
   protected val appointmentCalculationService: AppointmentCalculationService,
-) : ValidatorWithContext<T, TContext>() {
+) : ValidatorWithContext<T, TContext>(validationBehaviour) {
 
   sealed class AppointmentValidationContext : ValidationContext<AppointmentCommandDto> {
     var project: ProjectDto? = null
@@ -310,12 +312,20 @@ abstract class AppointmentValidationService<T : AppointmentCommandDto, TContext 
 
 @Service
 class CreateAppointmentValidationService(
+  validationBehaviour: ValidationBehaviour,
   contactOutcomeEntityRepository: ContactOutcomeEntityRepository,
   offenderService: OffenderService,
   projectService: ProjectService,
   providerService: ProviderService,
   appointmentCalculationService: AppointmentCalculationService,
-) : AppointmentValidationService<CreateAppointmentDto, AppointmentValidationContext.Create>(contactOutcomeEntityRepository, offenderService, projectService, providerService, appointmentCalculationService) {
+) : AppointmentValidationService<CreateAppointmentDto, AppointmentValidationContext.Create>(
+  validationBehaviour,
+  contactOutcomeEntityRepository,
+  offenderService,
+  projectService,
+  providerService,
+  appointmentCalculationService,
+) {
   override fun getUpwDetailsId(value: CreateAppointmentDto, ctx: Create): UnpaidWorkDetailsIdDto = UnpaidWorkDetailsIdDto(value.crn, value.deliusEventNumber)
   override fun getProject(value: CreateAppointmentDto, ctx: Create): ProjectDto? = projectService.getProject(value.projectCode)
   override fun getPickUpLocationCode(value: CreateAppointmentDto, ctx: Create): String? = value.pickUpLocationCode
@@ -327,12 +337,20 @@ class CreateAppointmentValidationService(
 
 @Service
 class UpdateAppointmentValidationService(
+  validationBehaviour: ValidationBehaviour,
   contactOutcomeEntityRepository: ContactOutcomeEntityRepository,
   offenderService: OffenderService,
   projectService: ProjectService,
   providerService: ProviderService,
   appointmentCalculationService: AppointmentCalculationService,
-) : AppointmentValidationService<UpdateAppointmentDto, AppointmentValidationContext.Update>(contactOutcomeEntityRepository, offenderService, projectService, providerService, appointmentCalculationService) {
+) : AppointmentValidationService<UpdateAppointmentDto, AppointmentValidationContext.Update>(
+  validationBehaviour,
+  contactOutcomeEntityRepository,
+  offenderService,
+  projectService,
+  providerService,
+  appointmentCalculationService,
+) {
   override fun configureRules() {
     super.configureRules()
 

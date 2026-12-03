@@ -10,6 +10,9 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.HourMinuteDuration
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationBehaviour
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationBehaviour.RuleChecking
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationBehaviour.WarningTreatment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResultItem
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AttendanceDataDto
@@ -48,6 +51,9 @@ import java.time.LocalTime
 
 @ExtendWith(MockKExtension::class)
 class UpdateAppointmentValidationServiceTest {
+
+  @MockK
+  lateinit var validationBehaviour: ValidationBehaviour
 
   @MockK
   lateinit var contactOutcomeEntityRepository: ContactOutcomeEntityRepository
@@ -118,6 +124,8 @@ class UpdateAppointmentValidationServiceTest {
 
   @BeforeEach
   fun setupBaselineMockResponses() {
+    every { validationBehaviour.ruleChecking } returns RuleChecking.CheckAllRules
+    every { validationBehaviour.warningTreatment } returns WarningTreatment.TreatAsSuccess
     every { projectService.getProject(PROJECT_CODE) } returns baselineProject
     every { contactOutcomeEntityRepository.findByCode(OUTCOME_CODE) } returns baselineOutcome
     every { providerService.getPickupLocation(TeamId(PROVIDER_CODE, TEAM_CODE), PICK_UP_LOCATION_CODE) } returns baselinePickUpLocation

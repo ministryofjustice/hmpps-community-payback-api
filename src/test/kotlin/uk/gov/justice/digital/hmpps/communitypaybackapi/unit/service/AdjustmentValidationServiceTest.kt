@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.springframework.data.repository.findByIdOrNull
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationBehaviour
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResultItem
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAdjustmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsDto
@@ -29,6 +30,9 @@ import java.util.UUID
 
 @ExtendWith(MockKExtension::class)
 class AdjustmentValidationServiceTest {
+
+  @RelaxedMockK
+  private lateinit var validationBehaviour: ValidationBehaviour
 
   @RelaxedMockK
   private lateinit var offenderService: OffenderService

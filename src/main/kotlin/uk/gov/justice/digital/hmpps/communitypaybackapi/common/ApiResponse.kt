@@ -11,6 +11,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
 import org.springframework.web.multipart.support.MissingServletRequestPartException
 import org.springframework.web.servlet.resource.NoResourceFoundException
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Validated
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResult
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResultItem
 import uk.gov.justice.digital.hmpps.communitypaybackapi.controller.internal.NotFoundException
@@ -158,6 +159,21 @@ sealed interface ApiResponse<T> {
       } else {
         val errors = result.errors.map(::ApiResponseIssue)
         ErrorResponse(errors, errorStatus ?: HttpStatus.BAD_REQUEST, warnings)
+      }
+    }
+
+    fun <T> fromValidated(validated: Validated<T>, successStatus: HttpStatus? = null, errorStatus: HttpStatus? = null): ApiResponse<T> {
+      val warnings = validated.result.warnings.map(::ApiResponseIssue)
+      return when (validated) {
+        is Validated.Passed -> {
+          val defaultStatus = validated.value?.let { HttpStatus.OK } ?: HttpStatus.NO_CONTENT
+          SuccessResponse((successStatus ?: defaultStatus).value(), validated.value, warnings)
+        }
+
+        is Validated.Failed -> {
+          val errors = validated.result.errors.map(::ApiResponseIssue)
+          ErrorResponse(errors, errorStatus ?: HttpStatus.BAD_REQUEST, warnings)
+        }
       }
     }
   }

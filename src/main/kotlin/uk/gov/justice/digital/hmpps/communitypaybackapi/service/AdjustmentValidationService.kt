@@ -2,6 +2,7 @@ package uk.gov.justice.digital.hmpps.communitypaybackapi.service
 
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationBehaviour
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationContext
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidatorWithContext
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAdjustmentDto
@@ -16,10 +17,11 @@ import java.time.LocalDate
 
 @Service
 class AdjustmentValidationService(
+  validationBehaviour: ValidationBehaviour,
   private val adjustmentReasonEntityRepository: AdjustmentReasonEntityRepository,
   private val appointmentEntityRepository: AppointmentEntityRepository,
   private val offenderService: OffenderService,
-) : ValidatorWithContext<CreateAdjustmentDto, AdjustmentValidationService.AdjustmentValidationContext>() {
+) : ValidatorWithContext<CreateAdjustmentDto, AdjustmentValidationService.AdjustmentValidationContext>(validationBehaviour) {
 
   data class AdjustmentValidationContext(
     val upwDetailsId: UnpaidWorkDetailsIdDto,

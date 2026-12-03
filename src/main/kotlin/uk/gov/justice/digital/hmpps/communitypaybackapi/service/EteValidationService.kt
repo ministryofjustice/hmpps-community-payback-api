@@ -1,6 +1,7 @@
 package uk.gov.justice.digital.hmpps.communitypaybackapi.service
 
 import org.springframework.stereotype.Service
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationBehaviour
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationContext
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidatorWithContext
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionDto
@@ -14,9 +15,10 @@ import java.util.UUID
 
 @Service
 class EteValidationService(
+  validationBehaviour: ValidationBehaviour,
   private val contactOutcomeEntityRepository: ContactOutcomeEntityRepository,
   private val eteMapper: EteMappers,
-) : ValidatorWithContext<CourseCompletionResolutionDto, EteValidationService.CourseCompletionValidationContext>() {
+) : ValidatorWithContext<CourseCompletionResolutionDto, EteValidationService.CourseCompletionValidationContext>(validationBehaviour) {
 
   class CourseCompletionValidationContext(
     val courseCompletionEvent: EteCourseCompletionEventEntity,

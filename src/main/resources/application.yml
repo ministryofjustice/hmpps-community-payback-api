@@ -126,3 +126,6 @@ course:
       #     from: "2026-11-01T00:00:00Z"
     auto-resolution:
       enabled: true
+
+validation:
+  require-confirmation-on-warnings: false

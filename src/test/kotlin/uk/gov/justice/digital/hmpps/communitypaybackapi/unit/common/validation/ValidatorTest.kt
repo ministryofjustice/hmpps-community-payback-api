@@ -6,13 +6,14 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.assertThrows
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.daysUntil
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationBehaviour
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResultItem
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Validator
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.random
 import java.time.LocalDate
 
 class ValidatorTest {
-  class TestValidator : Validator<TestData>() {
+  class TestValidator(validationBehaviour: ValidationBehaviour) : Validator<TestData>(validationBehaviour) {
     override fun configureRules() {
       rule {
         expect { value -> value.notes?.let { it.length <= 4000 } }
@@ -58,7 +59,7 @@ class ValidatorTest {
   inner class Validate {
     @Test
     fun `should report successful validation when all rules are satisfied`() {
-      val validator = TestValidator()
+      val validator = TestValidator(ValidationBehaviour())
       val value = TestData.valid()
 
       val result = validator.validate(value)
@@ -69,7 +70,7 @@ class ValidatorTest {
 
     @Test
     fun `should report warnings when warning rules are not satisfied`() {
-      val validator = TestValidator()
+      val validator = TestValidator(ValidationBehaviour())
       val value = TestData.valid().copy(startDate = LocalDate.now(), endDate = LocalDate.now().plusDays(14), isWeeklyEvent = true)
       val expectedWarnings = listOf(
         ValidationResultItem(
@@ -87,7 +88,7 @@ class ValidatorTest {
 
     @Test
     fun `should report errors when error rules are not satisfied`() {
-      val validator = TestValidator()
+      val validator = TestValidator(ValidationBehaviour())
       val value = TestData.valid()
         .copy(startDate = LocalDate.now().plusDays(1), endDate = LocalDate.now(), notes = String.random(4001))
       val expectedErrors = listOf(
@@ -111,9 +112,22 @@ class ValidatorTest {
 
     @Test
     fun `should ignore rules when assumptions are not satisfied`() {
-      val validator = TestValidator()
+      val validator = TestValidator(ValidationBehaviour())
       val value = TestData.valid().copy(isWeeklyEvent = false)
         .copy(startDate = LocalDate.now(), endDate = LocalDate.now().plusDays(14))
+
+      val result = validator.validate(value)
+
+      assertThat(result).hasNoErrors()
+      assertThat(result).hasNoWarnings()
+    }
+
+    @Test
+    fun `should ignore warning rules when validation behaviour is to only check for errors`() {
+      val validator = TestValidator(
+        ValidationBehaviour().also { it.ruleChecking = ValidationBehaviour.RuleChecking.CheckOnlyForErrors },
+      )
+      val value = TestData.valid().copy(startDate = LocalDate.now(), endDate = LocalDate.now().plusDays(14), isWeeklyEvent = true)
 
       val result = validator.validate(value)
 
@@ -127,7 +141,7 @@ class ValidatorTest {
     @Test
     fun `throws an IllegalStateException if a rule is missing an expect block`() {
       val exception = assertThrows<IllegalStateException> {
-        object : Validator<TestData>() {
+        object : Validator<TestData>(ValidationBehaviour()) {
           override fun configureRules() {
             rule {
               otherwise {
@@ -145,7 +159,7 @@ class ValidatorTest {
     @Test
     fun `throws an IllegalStateException if a rule has too many expect blocks`() {
       val exception = assertThrows<IllegalStateException> {
-        object : Validator<TestData>() {
+        object : Validator<TestData>(ValidationBehaviour()) {
           override fun configureRules() {
             rule {
               expect { value -> value.notes != null }
@@ -165,7 +179,7 @@ class ValidatorTest {
     @Test
     fun `throws an IllegalStateException if a rule is missing an otherwise block`() {
       val exception = assertThrows<IllegalStateException> {
-        object : Validator<TestData>() {
+        object : Validator<TestData>(ValidationBehaviour()) {
           override fun configureRules() {
             rule {
               expect { value -> value.notes != null }
@@ -180,7 +194,7 @@ class ValidatorTest {
     @Test
     fun `throws an IllegalStateException if a rule has too many otherwise blocks`() {
       val exception = assertThrows<IllegalStateException> {
-        object : Validator<TestData>() {
+        object : Validator<TestData>(ValidationBehaviour()) {
           override fun configureRules() {
             rule {
               expect { value -> value.notes != null }
@@ -203,7 +217,7 @@ class ValidatorTest {
     @Test
     fun `throws an IllegalStateException if an otherwise block is missing the field`() {
       val exception = assertThrows<IllegalStateException> {
-        object : Validator<TestData>() {
+        object : Validator<TestData>(ValidationBehaviour()) {
           override fun configureRules() {
             rule {
               expect { value -> value.notes != null }
@@ -224,7 +238,7 @@ class ValidatorTest {
     @Test
     fun `throws an IllegalStateException if an otherwise block sets the field more than once`() {
       val exception = assertThrows<IllegalStateException> {
-        object : Validator<TestData>() {
+        object : Validator<TestData>(ValidationBehaviour()) {
           override fun configureRules() {
             rule {
               expect { value -> value.notes != null }
@@ -247,7 +261,7 @@ class ValidatorTest {
     @Test
     fun `throws an IllegalStateException if an otherwise block is missing the type and code`() {
       val exception = assertThrows<IllegalStateException> {
-        object : Validator<TestData>() {
+        object : Validator<TestData>(ValidationBehaviour()) {
           override fun configureRules() {
             rule {
               expect { value -> value.notes != null }
@@ -268,7 +282,7 @@ class ValidatorTest {
     @Test
     fun `throws an IllegalStateException if an otherwise block sets the type and code more than once`() {
       val exception = assertThrows<IllegalStateException> {
-        object : Validator<TestData>() {
+        object : Validator<TestData>(ValidationBehaviour()) {
           override fun configureRules() {
             rule {
               expect { value -> value.notes != null }
@@ -291,7 +305,7 @@ class ValidatorTest {
     @Test
     fun `does not throw an exception if an otherwise block is missing the optional data block`() {
       assertDoesNotThrow {
-        object : Validator<TestData>() {
+        object : Validator<TestData>(ValidationBehaviour()) {
           override fun configureRules() {
             rule {
               expect { value -> value.notes != null }

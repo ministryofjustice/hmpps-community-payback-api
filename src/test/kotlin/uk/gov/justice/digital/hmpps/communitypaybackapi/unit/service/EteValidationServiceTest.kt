@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationBehaviour
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResultItem
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionCreditTimeDetailsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionDontCreditTimeDetailsDto
@@ -30,6 +31,9 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.unit.common.validation.h
 
 @ExtendWith(MockKExtension::class)
 class EteValidationServiceTest {
+
+  @RelaxedMockK
+  lateinit var validationBehaviour: ValidationBehaviour
 
   @RelaxedMockK
   lateinit var contactOutcomeEntityRepository: ContactOutcomeEntityRepository
