@@ -233,7 +233,7 @@ class EteValidationServiceTest {
             id = any(),
             courseCompletionEvent = courseCompletionEvent,
             courseCompletionResolution = baselineCourseCompletionOutcome,
-            deliusAppointmentId = baselineCourseCompletionOutcome.creditTimeDetails!!.appointmentIdToUpdate!!,
+            deliusAppointmentIds = listOf(baselineCourseCompletionOutcome.creditTimeDetails!!.appointmentIdToUpdate!!),
           )
         } returns courseCompletionEvent.resolution!!.copy()
 
@@ -265,7 +265,7 @@ class EteValidationServiceTest {
             id = any(),
             courseCompletionEvent = courseCompletionEvent,
             courseCompletionResolution = baselineCourseCompletionOutcome,
-            deliusAppointmentId = baselineCourseCompletionOutcome.creditTimeDetails!!.appointmentIdToUpdate!!,
+            deliusAppointmentIds = listOf(baselineCourseCompletionOutcome.creditTimeDetails!!.appointmentIdToUpdate!!),
           )
         } returns courseCompletionEvent.resolution!!.copy(
           projectCode = "some other project code",

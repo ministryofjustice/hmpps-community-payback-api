@@ -262,28 +262,27 @@ class EteService(
       )
     }
 
-    val deliusAppointmentId = if (creditTimeDetails.appointmentIdToUpdate == null) {
-      createdAppointments.first().deliusId
-    } else {
+    existingAppointment?.let {
       appointmentService.updateAppointment(
-        existingAppointment = requireNotNull(existingAppointment),
+        existingAppointment = it,
         update = eteMapper.toUpdateAppointmentDto(
           courseCompletionResolution = primaryResolution,
           courseCompletionEvent = courseCompletionEvent,
-          existingAppointment = existingAppointment,
+          existingAppointment = it,
         ),
         trigger = appointmentEventTrigger,
       )
-
-      creditTimeDetails.appointmentIdToUpdate
     }
+
+    // the updated appointment (if any) comes first, so it remains the resolution's primary appointment
+    val deliusAppointmentIds = listOfNotNull(creditTimeDetails.appointmentIdToUpdate) + createdAppointments.map { it.deliusId }
 
     eteCourseCompletionEventResolutionRepository.save(
       eteMapper.toResolutionEntityForCreditTime(
         id = resolutionId,
         courseCompletionEvent = courseCompletionEvent,
         courseCompletionResolution = courseCompletionResolution,
-        deliusAppointmentId = deliusAppointmentId,
+        deliusAppointmentIds = deliusAppointmentIds,
       ),
     )
   }

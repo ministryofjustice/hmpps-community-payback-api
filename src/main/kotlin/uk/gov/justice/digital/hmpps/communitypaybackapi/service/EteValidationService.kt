@@ -41,7 +41,7 @@ class EteValidationService(
         courseCompletionResolution = value,
         // setting to 0L is fine here because isLogicallyIdentical() only checks this value when
         // the resolution indicates that an existing appointment is being updated
-        deliusAppointmentId = value.creditTimeDetails?.appointmentIdToUpdate ?: 0L,
+        deliusAppointmentIds = listOf(value.creditTimeDetails?.appointmentIdToUpdate ?: 0L),
       )
     }
 

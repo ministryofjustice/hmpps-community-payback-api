@@ -150,6 +150,7 @@ class EteServiceTest {
       verify(exactly = 0) { appointmentService.updateAppointment(any(), any(), any()) }
       assertThat(saved.captured.minutesCredited).isEqualTo(1500L)
       assertThat(saved.captured.deliusAppointmentId).isEqualTo(456L)
+      assertThat(saved.captured.deliusAppointmentIds).containsExactly(456L, 789L)
       assertThat(saved.captured.notes).isEqualTo(details.notes)
     }
 
@@ -180,6 +181,7 @@ class EteServiceTest {
       verify(exactly = 0) { appointmentService.createAppointmentsForProject(any(), any()) }
       assertThat(saved.captured.minutesCredited).isEqualTo(1500L)
       assertThat(saved.captured.deliusAppointmentId).isEqualTo(123L)
+      assertThat(saved.captured.deliusAppointmentIds).containsExactly(123L, 456L)
       assertThat(saved.captured.notes).isEqualTo(details.notes)
     }
   }

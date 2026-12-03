@@ -674,7 +674,7 @@ class EteMappersTest {
             notes = "some useful notes",
           ),
         ),
-        deliusAppointmentId = DELIUS_APPOINTMENT_ID,
+        deliusAppointmentIds = listOf(DELIUS_APPOINTMENT_ID, DELIUS_APPOINTMENT_ID + 1),
       )
 
       assertThat(result.id).isEqualTo(resolutionId)
@@ -685,6 +685,7 @@ class EteMappersTest {
       assertThat(result.crn).isEqualTo(CRN)
       assertThat(result.deliusEventNumber).isEqualTo(DELIUS_EVENT_NUMBER)
       assertThat(result.deliusAppointmentId).isEqualTo(DELIUS_APPOINTMENT_ID)
+      assertThat(result.deliusAppointmentIds).containsExactly(DELIUS_APPOINTMENT_ID, DELIUS_APPOINTMENT_ID + 1)
       assertThat(result.deliusAppointmentCreated).isEqualTo(appointmentCreated)
       assertThat(result.projectCode).isEqualTo(PROJECT_CODE)
       assertThat(result.minutesCredited).isEqualTo(97)
