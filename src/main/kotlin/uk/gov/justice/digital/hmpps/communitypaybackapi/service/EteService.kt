@@ -380,7 +380,12 @@ class EteService(
 
     val minutesToCredit = creditTimeDetails.minutesToCredit
     // time already credited to the appointment being updated is replaced, so is available again
-    val minutesAlreadyCredited = existingAppointment?.minutesCredited ?: 0L
+    val minutesAlreadyCredited = existingAppointment?.let {
+      if (it.offender.crn != crn || it.deliusEventNumber != creditTimeDetails.deliusEventNumber) {
+        badRequest("Appointment ${it.id} does not belong to CRN '$crn', event ${creditTimeDetails.deliusEventNumber}")
+      }
+      it.minutesCredited
+    } ?: 0L
 
     val remainingRequirementMinutes = unpaidWorkDetails.requiredMinutes + unpaidWorkDetails.adjustments - unpaidWorkDetails.completedMinutes + minutesAlreadyCredited
     if (minutesToCredit > remainingRequirementMinutes) {
