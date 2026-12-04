@@ -150,7 +150,29 @@ class EteServiceTest {
       verify(exactly = 0) { appointmentService.updateAppointment(any(), any(), any()) }
       assertThat(saved.captured.minutesCredited).isEqualTo(1500L)
       assertThat(saved.captured.deliusAppointmentId).isEqualTo(456L)
+      assertThat(saved.captured.deliusAppointmentIds).containsExactly(456L, 789L)
       assertThat(saved.captured.notes).isEqualTo(details.notes)
+    }
+
+    @Test
+    fun `rejects an already linked appointment before creating split appointments or updating Delius`() {
+      every { eteCourseCompletionEventResolutionRepository.existsByDeliusAppointmentId(listOf(123L)) } returns listOf(123L)
+
+      val exception = assertThrows<ConflictException> {
+        eteService.recordCourseCompletionResolution(event.id, resolution.copy(creditTimeDetails = details.copy(appointmentIdToUpdate = 123L)))
+      }
+
+      assertThat(exception.message).contains("Appointment 123 is already linked")
+      verify(exactly = 1) {
+        eteCourseCompletionEventResolutionRepository.existsByDeliusAppointmentId(listOf(123L))
+      }
+      verify(exactly = 0) {
+        appointmentService.getAppointment(any())
+        appointmentService.createAppointment(any(), any())
+        appointmentService.createAppointmentsForProject(any(), any())
+        appointmentService.updateAppointment(any(), any(), any())
+        eteCourseCompletionEventResolutionRepository.save(any<EteCourseCompletionEventResolutionEntity>())
+      }
     }
 
     @Test
@@ -161,6 +183,12 @@ class EteServiceTest {
       val updateResolution = resolution.copy(creditTimeDetails = details.copy(appointmentIdToUpdate = 123L))
 
       eteService.recordCourseCompletionResolution(event.id, updateResolution)
+
+      verifyOrder {
+        eteCourseCompletionEventResolutionRepository.existsByDeliusAppointmentId(listOf(123L))
+        appointmentService.createAppointment(any(), any())
+        appointmentService.updateAppointment(any(), any(), any())
+      }
 
       verify(exactly = 1) {
         appointmentService.updateAppointment(
@@ -180,6 +208,7 @@ class EteServiceTest {
       verify(exactly = 0) { appointmentService.createAppointmentsForProject(any(), any()) }
       assertThat(saved.captured.minutesCredited).isEqualTo(1500L)
       assertThat(saved.captured.deliusAppointmentId).isEqualTo(123L)
+      assertThat(saved.captured.deliusAppointmentIds).containsExactly(123L, 456L)
       assertThat(saved.captured.notes).isEqualTo(details.notes)
     }
   }

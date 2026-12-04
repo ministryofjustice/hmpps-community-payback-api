@@ -928,6 +928,8 @@ class AdminCourseCompletionIT : IntegrationTestBase() {
       assertThat(resolutionEntity.minutesCredited).isEqualTo(minutesToCredit)
       assertThat(resolutionEntity.deliusAppointmentCreated).isTrue()
       assertThat(resolutionEntity.deliusAppointmentId).isIn(appointments.map { it.deliusId })
+      assertThat(eteCourseCompletionEventResolutionRepository.existsByDeliusAppointmentId(appointments.map { it.deliusId }))
+        .containsExactlyInAnyOrderElementsOf(appointments.map { it.deliusId })
       assertThat(resolutionEntity.notes).isEqualTo("Credit the full course completion duration")
     }
 
@@ -990,6 +992,8 @@ class AdminCourseCompletionIT : IntegrationTestBase() {
 
       val resolutionEntity = eteCourseCompletionEventEntityRepository.findByIdOrNull(eventEntity.id)!!.resolution!!
       assertThat(resolutionEntity.resolution).isEqualTo(EteCourseCompletionResolution.CREDIT_TIME)
+      assertThat(eteCourseCompletionEventResolutionRepository.existsByDeliusAppointmentId(listOf(appointmentId)))
+        .containsExactly(appointmentId)
     }
 
     @Test

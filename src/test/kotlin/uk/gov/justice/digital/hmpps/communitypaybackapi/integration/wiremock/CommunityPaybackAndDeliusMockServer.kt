@@ -702,6 +702,10 @@ object CommunityPaybackAndDeliusMockServer {
           NDUpwDetails.valid().copy(
             eventNumber = eventNumber,
             sentenceDate = LocalDate.now().minusYears(10),
+            requiredMinutes = 6000,
+            completedMinutes = 0,
+            adjustments = 0,
+            completedEteMinutes = 0,
           ),
         ),
       )

@@ -186,9 +186,10 @@ class EteMappers(
     id: UUID,
     courseCompletionEvent: EteCourseCompletionEventEntity,
     courseCompletionResolution: CourseCompletionResolutionDto,
-    deliusAppointmentId: Long,
+    deliusAppointmentIds: List<Long>,
   ): EteCourseCompletionEventResolutionEntity {
     val creditTime = courseCompletionResolution.creditTimeDetails!!
+    require(deliusAppointmentIds.isNotEmpty()) { "At least one Delius appointment ID is required" }
 
     return toBaselineResolutionEntity(
       id,
@@ -197,7 +198,8 @@ class EteMappers(
       EteCourseCompletionResolution.CREDIT_TIME,
     ).copy(
       deliusEventNumber = creditTime.deliusEventNumber,
-      deliusAppointmentId = deliusAppointmentId,
+      deliusAppointmentId = deliusAppointmentIds.first(),
+      deliusAppointmentIds = deliusAppointmentIds,
       deliusAppointmentCreated = creditTime.appointmentIdToUpdate == null,
       projectCode = creditTime.projectCode,
       minutesCredited = creditTime.minutesToCredit,

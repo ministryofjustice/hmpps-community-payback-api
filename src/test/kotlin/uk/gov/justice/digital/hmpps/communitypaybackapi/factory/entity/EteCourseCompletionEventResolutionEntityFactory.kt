@@ -12,20 +12,25 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.randomOffsetDate
 import java.util.UUID
 import kotlin.String
 
-fun EteCourseCompletionEventResolutionEntity.Companion.valid() = EteCourseCompletionEventResolutionEntity(
-  id = UUID.randomUUID(),
-  eteCourseCompletionEvent = EteCourseCompletionEventEntity.valid(),
-  resolution = EteCourseCompletionResolution.entries.random(),
-  createdAt = randomOffsetDateTime(),
-  createdByUsername = String.random(5),
-  crn = String.random(5),
-  deliusEventNumber = Int.random(),
-  deliusAppointmentId = Long.random(),
-  deliusAppointmentCreated = Boolean.random(),
-  projectCode = String.random(5),
-  minutesCredited = Long.random(600),
-  contactOutcome = ContactOutcomeEntity.valid(),
-)
+fun EteCourseCompletionEventResolutionEntity.Companion.valid(): EteCourseCompletionEventResolutionEntity {
+  val deliusAppointmentId = Long.random()
+
+  return EteCourseCompletionEventResolutionEntity(
+    id = UUID.randomUUID(),
+    eteCourseCompletionEvent = EteCourseCompletionEventEntity.valid(),
+    resolution = EteCourseCompletionResolution.entries.random(),
+    createdAt = randomOffsetDateTime(),
+    createdByUsername = String.random(5),
+    crn = String.random(5),
+    deliusEventNumber = Int.random(),
+    deliusAppointmentId = deliusAppointmentId,
+    deliusAppointmentIds = listOf(deliusAppointmentId),
+    deliusAppointmentCreated = Boolean.random(),
+    projectCode = String.random(5),
+    minutesCredited = Long.random(600),
+    contactOutcome = ContactOutcomeEntity.valid(),
+  )
+}
 
 fun EteCourseCompletionEventResolutionEntity.Companion.valid(ctx: ApplicationContext) = EteCourseCompletionEventResolutionEntity.valid().copy(
   contactOutcome = ctx.getBean<ContactOutcomeEntityRepository>().findAll().minByOrNull { it.name }!!,

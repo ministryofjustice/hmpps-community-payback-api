@@ -1,5 +1,8 @@
 package uk.gov.justice.digital.hmpps.communitypaybackapi.entity
 
+import jakarta.persistence.CollectionTable
+import jakarta.persistence.Column
+import jakarta.persistence.ElementCollection
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
@@ -38,7 +41,22 @@ data class EteCourseCompletionEventResolutionEntity(
    * The following fields are set when resolution is [EteCourseCompletionResolution.CREDIT_TIME]
    */
   val deliusEventNumber: Int? = null,
+  /**
+   * The appointment chosen by the user to update, or the first appointment created.
+   * See [deliusAppointmentIds] for every appointment used by this resolution.
+   */
   val deliusAppointmentId: Long? = null,
+  /**
+   * Every Delius appointment created or updated for this resolution, starting with [deliusAppointmentId].
+   * Long course completions are split across more than one appointment.
+   */
+  @ElementCollection(fetch = FetchType.LAZY)
+  @CollectionTable(
+    name = "ete_course_completion_event_resolution_appointments",
+    joinColumns = [JoinColumn(name = "ete_course_completion_event_resolution_id")],
+  )
+  @Column(name = "delius_appointment_id")
+  val deliusAppointmentIds: List<Long> = emptyList(),
   /**
    * true = project created
    * false = project updated
@@ -69,6 +87,9 @@ data class EteCourseCompletionEventResolutionEntity(
       if (other.deliusAppointmentCreated == true) {
         add("deliusAppointmentId")
       }
+      // only known once appointments have been created. When updating, the
+      // user-selected appointment is still compared via deliusAppointmentId
+      add("deliusAppointmentIds")
       // ignore because we check relationships manually
       add("eteCourseCompletionEvent")
       add("contactOutcome")

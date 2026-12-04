@@ -241,6 +241,7 @@ class EteService(
     )
 
     val creditTimeDetails = requireNotNull(courseCompletionResolution.creditTimeDetails)
+    creditTimeDetails.appointmentIdToUpdate?.let { ensureAppointmentAvailableForResolution(it) }
     val appointmentResolutions = eteMapper.splitCreditTimeResolution(courseCompletionResolution)
     val primaryResolution = appointmentResolutions.first()
     val existingAppointment = creditTimeDetails.appointmentIdToUpdate?.let {
@@ -262,30 +263,35 @@ class EteService(
       )
     }
 
-    val deliusAppointmentId = if (creditTimeDetails.appointmentIdToUpdate == null) {
-      createdAppointments.first().deliusId
-    } else {
+    existingAppointment?.let {
       appointmentService.updateAppointment(
-        existingAppointment = requireNotNull(existingAppointment),
+        existingAppointment = it,
         update = eteMapper.toUpdateAppointmentDto(
           courseCompletionResolution = primaryResolution,
           courseCompletionEvent = courseCompletionEvent,
-          existingAppointment = existingAppointment,
+          existingAppointment = it,
         ),
         trigger = appointmentEventTrigger,
       )
-
-      creditTimeDetails.appointmentIdToUpdate
     }
+
+    // the updated appointment (if any) comes first, so it remains the resolution's primary appointment
+    val deliusAppointmentIds = listOfNotNull(creditTimeDetails.appointmentIdToUpdate) + createdAppointments.map { it.deliusId }
 
     eteCourseCompletionEventResolutionRepository.save(
       eteMapper.toResolutionEntityForCreditTime(
         id = resolutionId,
         courseCompletionEvent = courseCompletionEvent,
         courseCompletionResolution = courseCompletionResolution,
-        deliusAppointmentId = deliusAppointmentId,
+        deliusAppointmentIds = deliusAppointmentIds,
       ),
     )
+  }
+
+  private fun ensureAppointmentAvailableForResolution(appointmentId: Long) {
+    if (eteCourseCompletionEventResolutionRepository.existsByDeliusAppointmentId(listOf(appointmentId)).isNotEmpty()) {
+      throw ConflictException("Appointment $appointmentId is already linked to a course completion resolution")
+    }
   }
 
   private fun dontCreditTime(

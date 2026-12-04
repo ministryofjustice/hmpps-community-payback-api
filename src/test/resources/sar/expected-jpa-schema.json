@@ -158,6 +158,7 @@
     "crn": "String",
     "deliusAppointmentCreated": "Boolean",
     "deliusAppointmentId": "Long",
+    "deliusAppointmentIds": "List",
     "deliusEventNumber": "Integer",
     "eteCourseCompletionEvent": "EteCourseCompletionEventEntity",
     "id": "UUID",

@@ -16,9 +16,10 @@ interface EteCourseCompletionEventResolutionRepository : JpaRepository<EteCourse
 
   @Query(
     value = """
-      SELECT r.deliusAppointmentId
+      SELECT DISTINCT appointmentId
       FROM EteCourseCompletionEventResolutionEntity r
-      WHERE r.deliusAppointmentId IN (:appointmentIds)
+      JOIN r.deliusAppointmentIds appointmentId
+      WHERE appointmentId IN (:appointmentIds)
     """,
   )
   fun existsByDeliusAppointmentId(appointmentIds: List<Long>): List<Long>

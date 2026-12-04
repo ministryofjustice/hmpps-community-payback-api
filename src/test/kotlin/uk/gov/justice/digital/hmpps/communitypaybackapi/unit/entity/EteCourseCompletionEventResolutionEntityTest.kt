@@ -91,6 +91,30 @@ class EteCourseCompletionEventResolutionEntityTest {
     }
 
     @Test
+    fun `If only the full list of appointment ids differs returns true, when creating an appointment`() {
+      val old = EteCourseCompletionEventResolutionEntity.valid().copy(
+        deliusAppointmentCreated = true,
+      )
+      val new = old.copy(
+        deliusAppointmentIds = old.deliusAppointmentIds + Long.random(),
+      )
+
+      assertThat(old.isLogicallyIdentical(new)).isTrue()
+    }
+
+    @Test
+    fun `If only the full list of appointment ids differs returns true, when updating an appointment`() {
+      val old = EteCourseCompletionEventResolutionEntity.valid().copy(
+        deliusAppointmentCreated = false,
+      )
+      val new = old.copy(
+        deliusAppointmentIds = old.deliusAppointmentIds + Long.random(),
+      )
+
+      assertThat(old.isLogicallyIdentical(new)).isTrue()
+    }
+
+    @Test
     fun `If a primitive field has changed, return false`() {
       val old = EteCourseCompletionEventResolutionEntity.valid()
       val new = old.copy(

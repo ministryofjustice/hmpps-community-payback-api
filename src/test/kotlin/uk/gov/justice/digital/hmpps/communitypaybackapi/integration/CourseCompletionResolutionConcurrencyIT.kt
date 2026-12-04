@@ -15,7 +15,11 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
+import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDAppointment
+import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDCaseSummary
+import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDEvent
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDProject
+import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDProjectAndLocation
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDSupervisorSummaries
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDSupervisorSummary
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionCreditTimeDetailsDto
@@ -24,9 +28,12 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionReso
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntityRepository
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventResolutionEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventResolutionRepository
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionResolution
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.client.unallocated
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.client.valid
+import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.client.validNoOutcome
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.integration.util.DatabasePurgeUtils
@@ -69,6 +76,8 @@ class CourseCompletionResolutionConcurrencyIT : IntegrationTestBase() {
     const val DELIUS_EVENT_NUMBER = 5
 
     const val PROJECT_CODE = "PRJ001"
+
+    const val APPOINTMENT_ID = 12345L
 
     /**
      * Lock the completion selected by its UUID until the embedded test database transaction ends.
@@ -115,6 +124,93 @@ class CourseCompletionResolutionConcurrencyIT : IntegrationTestBase() {
       project = project,
     )
     CommunityPaybackAndDeliusMockServer.setupPostAppointmentsResponse(projectCode = PROJECT_CODE, appointmentCount = 1)
+  }
+
+  @Test
+  fun `rejects reuse by a different completion while allowing an identical retry`() {
+    val project = NDProject.valid(ctx).copy(code = PROJECT_CODE, actualEndDateExclusive = null)
+    CommunityPaybackAndDeliusMockServer.Aggregates.setupGetDataMocksForUpdateAppointment(
+      existingAppointment = NDAppointment.validNoOutcome(ctx).copy(
+        id = APPOINTMENT_ID,
+        project = NDProjectAndLocation.valid().copy(code = PROJECT_CODE),
+        date = LocalDate.now().minusDays(10),
+        event = NDEvent.valid().copy(number = DELIUS_EVENT_NUMBER),
+        case = NDCaseSummary.valid().copy(crn = CRN),
+      ),
+      username = "theusername",
+      project = project,
+    )
+    CommunityPaybackAndDeliusMockServer.setupPutAppointmentResponse(PROJECT_CODE, APPOINTMENT_ID)
+    val completions = List(2) { eteCourseCompletionEventEntityRepository.save(EteCourseCompletionEventEntity.valid(ctx)) }
+    val resolution = creditTimeResolution().let {
+      it.copy(creditTimeDetails = it.creditTimeDetails!!.copy(appointmentIdToUpdate = APPOINTMENT_ID, date = LocalDate.now().minusDays(5)))
+    }
+
+    val responses = completions.map { completion -> postResolution(completion.id, resolution) }
+
+    assertThat(responses.map { it.status }).containsExactly(204, 409)
+    assertThat(responses.single { it.status == 409 }.body).contains("Appointment $APPOINTMENT_ID is already linked")
+    assertThat(eteCourseCompletionEventResolutionRepository.count()).isEqualTo(1)
+    assertThat(eteCourseCompletionEventResolutionRepository.existsByDeliusAppointmentId(listOf(APPOINTMENT_ID))).containsExactly(APPOINTMENT_ID)
+    verifyAppointmentCreations(expectedCalls = 0)
+    verifyAppointmentUpdates(expectedCalls = 1)
+
+    // The same completion's identical retry must still be an idempotent success.
+    val winningCompletion = completions[responses.indexOfFirst { it.status == 204 }]
+    assertThat(postResolution(winningCompletion.id, resolution).status).isEqualTo(204)
+    verifyAppointmentUpdates(expectedCalls = 1)
+  }
+
+  @Test
+  fun `rejects an appointment linked as primary before any Delius writes`() {
+    val existingCompletion = eteCourseCompletionEventEntityRepository.save(EteCourseCompletionEventEntity.valid(ctx))
+    val linkedIds = listOf(APPOINTMENT_ID)
+    eteCourseCompletionEventResolutionRepository.saveAndFlush(
+      EteCourseCompletionEventResolutionEntity.valid(ctx).copy(
+        eteCourseCompletionEvent = existingCompletion,
+        resolution = EteCourseCompletionResolution.CREDIT_TIME,
+        deliusAppointmentId = linkedIds.first(),
+        deliusAppointmentIds = linkedIds,
+      ),
+    )
+    val completion = eteCourseCompletionEventEntityRepository.save(EteCourseCompletionEventEntity.valid(ctx))
+    val resolution = creditTimeResolution().let {
+      it.copy(creditTimeDetails = it.creditTimeDetails!!.copy(appointmentIdToUpdate = APPOINTMENT_ID, minutesToCredit = 1500))
+    }
+
+    val response = postResolution(completion.id, resolution)
+
+    assertThat(response.status).isEqualTo(409)
+    assertThat(response.body).contains("Appointment $APPOINTMENT_ID is already linked")
+    verifyAppointmentCreations(expectedCalls = 0)
+    verifyAppointmentUpdates(expectedCalls = 0)
+    assertThat(eteCourseCompletionEventResolutionRepository.count()).isEqualTo(1)
+  }
+
+  @Test
+  fun `rejects an appointment linked as secondary before any Delius writes`() {
+    val existingCompletion = eteCourseCompletionEventEntityRepository.save(EteCourseCompletionEventEntity.valid(ctx))
+    val linkedIds = listOf(111L, APPOINTMENT_ID)
+    eteCourseCompletionEventResolutionRepository.saveAndFlush(
+      EteCourseCompletionEventResolutionEntity.valid(ctx).copy(
+        eteCourseCompletionEvent = existingCompletion,
+        resolution = EteCourseCompletionResolution.CREDIT_TIME,
+        deliusAppointmentId = linkedIds.first(),
+        deliusAppointmentIds = linkedIds,
+      ),
+    )
+    val completion = eteCourseCompletionEventEntityRepository.save(EteCourseCompletionEventEntity.valid(ctx))
+    val resolution = creditTimeResolution().let {
+      it.copy(creditTimeDetails = it.creditTimeDetails!!.copy(appointmentIdToUpdate = APPOINTMENT_ID, minutesToCredit = 1500))
+    }
+
+    val response = postResolution(completion.id, resolution)
+
+    assertThat(response.status).isEqualTo(409)
+    assertThat(response.body).contains("Appointment $APPOINTMENT_ID is already linked")
+    verifyAppointmentCreations(expectedCalls = 0)
+    verifyAppointmentUpdates(expectedCalls = 0)
+    assertThat(eteCourseCompletionEventResolutionRepository.count()).isEqualTo(1)
   }
 
   @Test
@@ -252,6 +348,11 @@ class CourseCompletionResolutionConcurrencyIT : IntegrationTestBase() {
   private fun verifyAppointmentCreations(expectedCalls: Int) = CommunityPaybackAndDeliusMockServer.verifyPostAppointmentsRequestSimple(
     projectCode = PROJECT_CODE,
     totalExpectedCalls = expectedCalls,
+  )
+
+  private fun verifyAppointmentUpdates(expectedCalls: Int) = WireMock.verify(
+    expectedCalls,
+    WireMock.putRequestedFor(WireMock.urlPathEqualTo("/community-payback-and-delius/projects/$PROJECT_CODE/appointments/$APPOINTMENT_ID")),
   )
 
   private data class ResolutionResponse(val status: Int, val body: String)
