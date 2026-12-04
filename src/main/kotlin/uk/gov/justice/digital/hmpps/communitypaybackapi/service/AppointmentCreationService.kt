@@ -122,6 +122,15 @@ class AppointmentCreationService(
     }
   }
 
+  /**
+   * Deletes appointments left in NDelius by an earlier, failed attempt at creating these appointments (see ADR 0005).
+   * Appointment IDs are derived from the create request, so only appointments from an identical request can match.
+   * [createAppointmentsForProject] does this too, but it validates each appointment first.
+   */
+  fun deleteOrphanedAppointments(appointments: List<CreateAppointmentDto>) {
+    appointments.forEach { deleteOrphanedAppointmentIfExists(appointmentIdGenerator.generateId(it)) }
+  }
+
   private fun deleteOrphanedAppointmentIfExists(reference: UUID) {
     try {
       communityPaybackAndDeliusClient.deleteAppointment(reference)

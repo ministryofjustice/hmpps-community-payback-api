@@ -259,7 +259,24 @@ class EteService(
       appointmentService.getAppointment(appointmentId) ?: badRequest("Appointment not found with ID '$appointmentId'")
     }
 
-    if (creditTimeDetails.minutesToCredit > EteMappers.MAX_APPOINTMENT_MINUTES) {
+    val isSplit = creditTimeDetails.minutesToCredit > EteMappers.MAX_APPOINTMENT_MINUTES
+    if (isSplit) {
+      ensureSplitCreditWithinRequirement(
+        crn = requireNotNull(courseCompletionResolution.crn),
+        creditTimeDetails = creditTimeDetails,
+        contactOutcome = contactOutcome,
+      )
+    }
+
+    val appointmentResolutions = eteMapper.splitCreditTimeResolution(courseCompletionResolution)
+    // when updating, the existing appointment takes the first share
+    val appointmentsToCreate = (if (existingAppointment == null) appointmentResolutions else appointmentResolutions.drop(1))
+      .map { eteMapper.toCreateAppointmentDto(it, courseCompletionEvent) }
+
+    if (isSplit) {
+      // An earlier attempt at this resolution may have created these appointments in NDelius and then failed
+      // to commit. Their time is then counted as completed, so remove them before checking the remaining time.
+      appointmentService.deleteOrphanedAppointments(appointmentsToCreate)
       ensureSplitCreditFitsRemainingTime(
         crn = requireNotNull(courseCompletionResolution.crn),
         creditTimeDetails = creditTimeDetails,
@@ -268,16 +285,13 @@ class EteService(
       )
     }
 
-    val appointmentResolutions = eteMapper.splitCreditTimeResolution(courseCompletionResolution)
-    // when updating, the existing appointment takes the first share
-    val appointmentsToCreate = if (existingAppointment == null) appointmentResolutions else appointmentResolutions.drop(1)
     val createdAppointments = if (appointmentsToCreate.isEmpty()) {
       emptyList()
     } else {
       appointmentService.createAppointmentsForProject(
         CreateAppointmentsDto(
           projectCode = creditTimeDetails.projectCode,
-          appointments = appointmentsToCreate.map { eteMapper.toCreateAppointmentDto(it, courseCompletionEvent) },
+          appointments = appointmentsToCreate,
         ),
         appointmentEventTrigger,
       )
@@ -323,9 +337,33 @@ class EteService(
   }
 
   /**
+   * A single course completion can't credit more than the whole requirement. This is checked before splitting,
+   * so an unreasonably large value can't produce an unreasonable number of appointments. Unlike the remaining
+   * time, the whole requirement isn't affected by appointments left in NDelius by an earlier failed attempt.
+   */
+  private fun ensureSplitCreditWithinRequirement(
+    crn: String,
+    creditTimeDetails: CourseCompletionCreditTimeDetailsDto,
+    contactOutcome: ContactOutcomeEntity?,
+  ) {
+    if (contactOutcome?.attended == false) return
+
+    // missing details are reported by the appointment validation
+    val unpaidWorkDetails = offenderService.getUnpaidWorkDetails(
+      UnpaidWorkDetailsIdDto(crn = crn, deliusEventNumber = creditTimeDetails.deliusEventNumber),
+    ) ?: return
+
+    val requirementMinutes = unpaidWorkDetails.requiredMinutes + unpaidWorkDetails.adjustments
+    if (creditTimeDetails.minutesToCredit > requirementMinutes) {
+      badRequest("Minutes to credit (${creditTimeDetails.minutesToCredit}) exceeds the total requirement time ($requirementMinutes minutes)")
+    }
+  }
+
+  /**
    * Each appointment is validated on its own when it is created or updated, so the shares of a split
-   * course completion could each fit while their total does not. Check the total before anything is
-   * written to NDelius, using the same limits as [AppointmentValidationService].
+   * course completion could each fit while their total does not. Check the total before the appointments
+   * are created or updated, using the same limits as [AppointmentValidationService]. Call this after
+   * removing any appointments left by an earlier failed attempt, so their time isn't counted.
    */
   private fun ensureSplitCreditFitsRemainingTime(
     crn: String,

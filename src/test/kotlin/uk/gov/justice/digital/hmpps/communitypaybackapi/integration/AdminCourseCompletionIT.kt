@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
@@ -864,7 +865,10 @@ class AdminCourseCompletionIT : IntegrationTestBase() {
         ),
       )
       val appointmentIds = List(appointmentCount) { UUID.randomUUID() }
-      doReturn(appointmentIds.first(), *appointmentIds.drop(1).toTypedArray()).whenever(appointmentIdGenerator).generateId(any())
+      // like the real generator, the same request always gets the same ID
+      val generatedIds = mutableMapOf<Any, UUID>()
+      val unusedIds = appointmentIds.iterator()
+      doAnswer { generatedIds.getOrPut(it.getArgument<Any>(0)) { unusedIds.next() } }.whenever(appointmentIdGenerator).generateId(any())
       appointmentIds.forEach { CommunityPaybackAndDeliusMockServer.setupDeleteAppointmentResponse(it) }
       CommunityPaybackAndDeliusMockServer.Aggregates.setupGetDataMocksForCreateAppointment(
         crn = CRN,

@@ -26,6 +26,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionCred
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionDontCreditTimeDetailsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionTypeDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreatedAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.EteCourseCompletionShowCourseFailuresDto
@@ -282,10 +283,82 @@ class EteServiceTest {
         .isInstanceOf(BadRequestException::class.java)
         .hasMessage("Minutes to credit (1500) exceeds the remaining requirement time (1499 minutes)")
 
+      verify(exactly = 1) { appointmentService.deleteOrphanedAppointments(any()) }
       verify(exactly = 0) {
         appointmentService.createAppointmentsForProject(any(), any())
         appointmentService.updateAppointment(any(), any(), any())
       }
+    }
+
+    @Test
+    fun `rejects a split credit that exceeds the whole requirement, before splitting or writing to NDelius`() {
+      every { offenderService.getUnpaidWorkDetails(any()) } returns UnpaidWorkDetailsDto.valid().copy(
+        requiredMinutes = 1400,
+        adjustments = 99,
+        completedMinutes = 0,
+        remainingEteMinutes = 5400,
+      )
+
+      assertThatThrownBy { eteService.recordCourseCompletionResolution(event.id, resolution) }
+        .isInstanceOf(BadRequestException::class.java)
+        .hasMessage("Minutes to credit (1500) exceeds the total requirement time (1499 minutes)")
+
+      verify(exactly = 0) {
+        appointmentService.deleteOrphanedAppointments(any())
+        appointmentService.createAppointmentsForProject(any(), any())
+      }
+    }
+
+    @Test
+    fun `removes appointments left by an earlier failed attempt before checking the remaining time`() {
+      // 2,520 minutes remain, but an earlier attempt's 1,500 minutes are still counted in NDelius until removed
+      val beforeRemoval = UnpaidWorkDetailsDto.valid().copy(requiredMinutes = 3120, adjustments = 0, completedMinutes = 2100, remainingEteMinutes = 1020)
+      val afterRemoval = beforeRemoval.copy(completedMinutes = 600, remainingEteMinutes = 2520)
+      every { offenderService.getUnpaidWorkDetails(any()) } returnsMany listOf(beforeRemoval, afterRemoval)
+      val orphans = slot<List<CreateAppointmentDto>>()
+      every { appointmentService.deleteOrphanedAppointments(capture(orphans)) } returns Unit
+      val batch = slot<CreateAppointmentsDto>()
+      every { appointmentService.createAppointmentsForProject(capture(batch), any()) } returns listOf(
+        CreatedAppointmentDto(UUID.randomUUID(), 456L),
+        CreatedAppointmentDto(UUID.randomUUID(), 789L),
+      )
+
+      eteService.recordCourseCompletionResolution(event.id, resolution)
+
+      verifyOrder {
+        offenderService.getUnpaidWorkDetails(any())
+        appointmentService.deleteOrphanedAppointments(any())
+        offenderService.getUnpaidWorkDetails(any())
+        appointmentService.createAppointmentsForProject(any(), any())
+      }
+      assertThat(orphans.captured).isEqualTo(batch.captured.appointments)
+      assertThat(saved.captured.deliusAppointmentIds).containsExactly(456L, 789L)
+    }
+
+    @Test
+    fun `when updating, removes only the appointments it would create`() {
+      every { appointmentService.getAppointment(any()) } returns AppointmentDto.valid()
+      val orphans = slot<List<CreateAppointmentDto>>()
+      every { appointmentService.deleteOrphanedAppointments(capture(orphans)) } returns Unit
+      every { appointmentService.createAppointmentsForProject(any(), any()) } returns listOf(CreatedAppointmentDto(UUID.randomUUID(), 456L))
+
+      eteService.recordCourseCompletionResolution(event.id, updateResolution)
+
+      assertThat(orphans.captured).hasSize(1)
+      assertThat(orphans.captured.single().notes).contains("Course completion appointment 2 of 2")
+    }
+
+    @Test
+    fun `does not check the remaining time or remove appointments when the credit is not split`() {
+      every { appointmentService.createAppointmentsForProject(any(), any()) } returns listOf(CreatedAppointmentDto(UUID.randomUUID(), 456L))
+
+      eteService.recordCourseCompletionResolution(event.id, resolution.copy(creditTimeDetails = details.copy(minutesToCredit = 90)))
+
+      verify(exactly = 0) {
+        offenderService.getUnpaidWorkDetails(any())
+        appointmentService.deleteOrphanedAppointments(any())
+      }
+      verify(exactly = 1) { appointmentService.createAppointmentsForProject(any(), any()) }
     }
 
     @Test

@@ -30,6 +30,10 @@ class AppointmentService(
     trigger: AppointmentEventTrigger,
   ) = appointmentCreationService.createAppointmentsForProject(appointments, trigger)
 
+  fun deleteOrphanedAppointments(
+    appointments: List<CreateAppointmentDto>,
+  ) = appointmentCreationService.deleteOrphanedAppointments(appointments)
+
   fun deleteCreatedAppointments(
     appointments: List<CreatedAppointmentDto>,
   ) = appointmentCreationService.deleteCreatedAppointments(appointments)
