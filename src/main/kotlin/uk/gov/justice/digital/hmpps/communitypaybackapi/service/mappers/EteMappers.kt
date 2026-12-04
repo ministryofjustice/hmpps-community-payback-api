@@ -42,7 +42,7 @@ class EteMappers(
 
   companion object {
     val DEFAULT_APPOINTMENT_START_TIME: LocalTime = LocalTime.of(0, 1)
-    private const val MAX_APPOINTMENT_MINUTES = 1439
+    const val MAX_APPOINTMENT_MINUTES = 1439
   }
 
   // A same-day appointment must end after it starts; 24 hours cannot be represented by LocalTime.

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
@@ -864,7 +865,10 @@ class AdminCourseCompletionIT : IntegrationTestBase() {
         ),
       )
       val appointmentIds = List(appointmentCount) { UUID.randomUUID() }
-      doReturn(appointmentIds.first(), *appointmentIds.drop(1).toTypedArray()).whenever(appointmentIdGenerator).generateId(any())
+      // like the real generator, the same request always gets the same ID
+      val generatedIds = mutableMapOf<Any, UUID>()
+      val unusedIds = appointmentIds.iterator()
+      doAnswer { generatedIds.getOrPut(it.getArgument<Any>(0)) { unusedIds.next() } }.whenever(appointmentIdGenerator).generateId(any())
       appointmentIds.forEach { CommunityPaybackAndDeliusMockServer.setupDeleteAppointmentResponse(it) }
       CommunityPaybackAndDeliusMockServer.Aggregates.setupGetDataMocksForCreateAppointment(
         crn = CRN,
@@ -931,6 +935,117 @@ class AdminCourseCompletionIT : IntegrationTestBase() {
       assertThat(eteCourseCompletionEventResolutionRepository.existsByDeliusAppointmentId(appointments.map { it.deliusId }))
         .containsExactlyInAnyOrderElementsOf(appointments.map { it.deliusId })
       assertThat(resolutionEntity.notes).isEqualTo("Credit the full course completion duration")
+    }
+
+    @Test
+    fun `if type is CREDIT_TIME, should split the credit between the existing appointment and a new appointment on the same date`() {
+      val existingAppointmentId = 12345L
+      val date = LocalDate.of(2026, 1, 30)
+      val createdAppointmentId = UUID.randomUUID()
+
+      CommunityPaybackAndDeliusMockServer.Aggregates.setupGetDataMocksForUpdateAppointment(
+        existingAppointment = NDAppointment.validNoOutcome(ctx).copy(
+          id = existingAppointmentId,
+          project = NDProjectAndLocation.valid().copy(code = PROJECT_CODE),
+          date = date.minusDays(1),
+          event = NDEvent.valid().copy(number = DELIUS_EVENT_NUMBER),
+          case = NDCaseSummary.valid().copy(crn = CRN),
+        ),
+        username = "theusername",
+        project = NDProject.valid(ctx).copy(code = PROJECT_CODE, actualEndDateExclusive = null),
+      )
+      CommunityPaybackAndDeliusMockServer.setupGetUpwDetailsSummaryResponse(
+        crn = CRN,
+        case = NDCaseSummary.valid().copy(crn = CRN),
+        unpaidWorkDetails = listOf(
+          NDUpwDetails.valid().copy(
+            eventNumber = DELIUS_EVENT_NUMBER,
+            sentenceDate = date.minusYears(1),
+            requiredMinutes = 18000,
+            completedMinutes = 0,
+            adjustments = 0,
+            completedEteMinutes = 0,
+          ),
+        ),
+      )
+      CommunityPaybackAndDeliusMockServer.setupPutAppointmentResponse(projectCode = PROJECT_CODE, appointmentId = existingAppointmentId)
+      doReturn(createdAppointmentId).whenever(appointmentIdGenerator).generateId(any())
+      CommunityPaybackAndDeliusMockServer.setupDeleteAppointmentResponse(createdAppointmentId)
+      CommunityPaybackAndDeliusMockServer.setupPostAppointmentsResponse(projectCode = PROJECT_CODE, appointmentCount = 1)
+
+      val eventEntity = eteCourseCompletionEventEntityRepository.save(
+        EteCourseCompletionEventEntity.valid(ctx).copy(
+          completionDateTime = OffsetDateTime.parse("2026-01-30T15:00:00Z"),
+        ),
+      )
+      val resolution = CourseCompletionResolutionDto.valid(ctx).copy(
+        type = CourseCompletionResolutionTypeDto.CREDIT_TIME,
+        crn = CRN,
+        creditTimeDetails = CourseCompletionCreditTimeDetailsDto.valid(ctx).copy(
+          date = date,
+          deliusEventNumber = DELIUS_EVENT_NUMBER,
+          appointmentIdToUpdate = existingAppointmentId,
+          projectCode = PROJECT_CODE,
+          minutesToCredit = 1500,
+          contactOutcomeCode = ContactOutcomeEntity.CODE_ATTENDED_COMPLIED,
+          notes = "Credit the full course completion duration",
+        ),
+      )
+
+      webTestClient.post()
+        .uri("/admin/course-completions/${eventEntity.id}/resolution")
+        .addAdminUiAuthHeader("theusername")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(resolution)
+        .exchange()
+        .expectStatus()
+        .isNoContent
+
+      CommunityPaybackAndDeliusMockServer.verifyPutAppointmentRequest(
+        ExpectedAppointmentUpdate(
+          projectCode = PROJECT_CODE,
+          appointmentId = existingAppointmentId,
+          date = date,
+          startTime = LocalTime.of(2, 30),
+          endTime = LocalTime.of(15, 0),
+        ),
+      )
+      WireMock.verify(
+        1,
+        WireMock.putRequestedFor(urlEqualTo("/community-payback-and-delius/projects/$PROJECT_CODE/appointments/$existingAppointmentId"))
+          .withRequestBody(matchingJsonPath("$.minutesCredited", equalTo("750")))
+          .withRequestBody(matchingJsonPath("$.notes", containing("Credit the full course completion duration")))
+          .withRequestBody(matchingJsonPath("$.notes", containing("Course completion appointment 1 of 2"))),
+      )
+      CommunityPaybackAndDeliusMockServer.verifyPostAppointmentsRequest(
+        projectCode = PROJECT_CODE,
+        expectedAppointments = listOf(
+          ExpectedAppointmentCreate(
+            crn = CRN,
+            eventNumber = DELIUS_EVENT_NUMBER,
+            date = date,
+            startTime = LocalTime.of(2, 30),
+            endTime = LocalTime.of(15, 0),
+          ),
+        ),
+      )
+      WireMock.verify(
+        1,
+        postRequestedFor(urlEqualTo("/community-payback-and-delius/projects/$PROJECT_CODE/appointments"))
+          .withRequestBody(matchingJsonPath("$.appointments.length()", equalTo("1")))
+          .withRequestBody(matchingJsonPath("$.appointments[0].reference", equalTo(createdAppointmentId.toString())))
+          .withRequestBody(matchingJsonPath("$.appointments[0].minutesCredited", equalTo("750")))
+          .withRequestBody(matchingJsonPath("$.appointments[0].notes", containing("Course completion appointment 2 of 2"))),
+      )
+
+      val createdAppointment = ctx.getBean<AppointmentEntityRepository>().findAll().single { it.id == createdAppointmentId }
+      val resolutionEntity = eteCourseCompletionEventEntityRepository.findByIdOrNull(eventEntity.id)!!.resolution!!
+      assertThat(resolutionEntity.resolution).isEqualTo(EteCourseCompletionResolution.CREDIT_TIME)
+      assertThat(resolutionEntity.minutesCredited).isEqualTo(1500)
+      assertThat(resolutionEntity.deliusAppointmentId).isEqualTo(existingAppointmentId)
+      assertThat(resolutionEntity.deliusAppointmentCreated).isFalse()
+      assertThat(eteCourseCompletionEventResolutionRepository.existsByDeliusAppointmentId(listOf(existingAppointmentId, createdAppointment.deliusId)))
+        .containsExactlyInAnyOrder(existingAppointmentId, createdAppointment.deliusId)
     }
 
     @Test

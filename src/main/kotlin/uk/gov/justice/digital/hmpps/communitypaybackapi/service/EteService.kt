@@ -11,6 +11,8 @@ import org.springframework.transaction.annotation.Transactional
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.badRequest
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResultItem
 import uk.gov.justice.digital.hmpps.communitypaybackapi.config.CourseCompletionVisibilityConfig
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionCreditTimeDetailsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionDraftResolutionDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionRecommendationDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionDto
@@ -20,9 +22,12 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.DeliusAppointmentIdD
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.EteCourseCompletionEventDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.EteCourseCompletionResolutionStatusDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.EteCourseCompletionShowCourseFailuresDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectTypeGroupDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsIdDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.BadRequestException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.ConflictException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventTriggerType
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntityRepository.CourseFailureFilter
@@ -49,6 +54,8 @@ class EteService(
   private val contextService: ContextService,
   private val springEventPublisher: SpringEventPublisher,
   private val courseCompletionAutoResolutionService: CourseCompletionAutoResolutionService,
+  private val offenderService: OffenderService,
+  private val projectService: ProjectService,
 
   @Value("\${course.completions.auto-resolution.enabled:false}")
   private val courseCompletionAutoResolutionEnabled: Boolean,
@@ -191,7 +198,7 @@ class EteService(
     }
 
     when (courseCompletionResolution.type) {
-      CourseCompletionResolutionTypeDto.CREDIT_TIME -> creditTime(courseCompletionResolution, courseCompletionEvent)
+      CourseCompletionResolutionTypeDto.CREDIT_TIME -> creditTime(courseCompletionResolution, courseCompletionEvent, validationContext.contactOutcomeEntity)
       CourseCompletionResolutionTypeDto.DONT_CREDIT_TIME -> dontCreditTime(courseCompletionResolution, courseCompletionEvent)
     }
 
@@ -230,9 +237,11 @@ class EteService(
     }
   }
 
+  @Suppress("TooGenericExceptionCaught")
   private fun creditTime(
     courseCompletionResolution: CourseCompletionResolutionDto,
     courseCompletionEvent: EteCourseCompletionEventEntity,
+    contactOutcome: ContactOutcomeEntity?,
   ) {
     val resolutionId = UUID.randomUUID()
     val appointmentEventTrigger = AppointmentEventTrigger(
@@ -250,31 +259,68 @@ class EteService(
       appointmentService.getAppointment(appointmentId) ?: badRequest("Appointment not found with ID '$appointmentId'")
     }
 
+    val isSplit = creditTimeDetails.minutesToCredit > EteMappers.MAX_APPOINTMENT_MINUTES
+    if (isSplit) {
+      ensureSplitCreditWithinRequirement(
+        crn = requireNotNull(courseCompletionResolution.crn),
+        creditTimeDetails = creditTimeDetails,
+        contactOutcome = contactOutcome,
+      )
+    }
+
     val appointmentResolutions = eteMapper.splitCreditTimeResolution(courseCompletionResolution)
     // when updating, the existing appointment takes the first share
-    val appointmentsToCreate = if (existingAppointment == null) appointmentResolutions else appointmentResolutions.drop(1)
+    val appointmentsToCreate = (if (existingAppointment == null) appointmentResolutions else appointmentResolutions.drop(1))
+      .map { eteMapper.toCreateAppointmentDto(it, courseCompletionEvent) }
+
+    if (isSplit) {
+      // An earlier attempt at this resolution may have created these appointments in NDelius and then failed
+      // to commit. Their time is then counted as completed, so remove them before checking the remaining time.
+      appointmentService.deleteOrphanedAppointments(appointmentsToCreate)
+      ensureSplitCreditFitsRemainingTime(
+        crn = requireNotNull(courseCompletionResolution.crn),
+        creditTimeDetails = creditTimeDetails,
+        contactOutcome = contactOutcome,
+        existingAppointment = existingAppointment,
+      )
+    }
+
     val createdAppointments = if (appointmentsToCreate.isEmpty()) {
       emptyList()
     } else {
       appointmentService.createAppointmentsForProject(
         CreateAppointmentsDto(
           projectCode = creditTimeDetails.projectCode,
-          appointments = appointmentsToCreate.map { eteMapper.toCreateAppointmentDto(it, courseCompletionEvent) },
+          appointments = appointmentsToCreate,
         ),
         appointmentEventTrigger,
       )
     }
 
     existingAppointment?.let {
-      appointmentService.updateAppointment(
-        existingAppointment = it,
-        update = eteMapper.toUpdateAppointmentDto(
-          courseCompletionResolution = appointmentResolutions.first(),
-          courseCompletionEvent = courseCompletionEvent,
+      try {
+        appointmentService.updateAppointment(
           existingAppointment = it,
-        ),
-        trigger = appointmentEventTrigger,
-      )
+          update = eteMapper.toUpdateAppointmentDto(
+            courseCompletionResolution = appointmentResolutions.first(),
+            courseCompletionEvent = courseCompletionEvent,
+            existingAppointment = it,
+          ),
+          trigger = appointmentEventTrigger,
+        )
+      } catch (e: Exception) {
+        // the rollback only removes our records, so remove the appointments already created in NDelius (see ADR 0005)
+        if (createdAppointments.isNotEmpty()) {
+          log.warn(
+            "Updating appointment {} failed for course completion resolution {}, deleting {} appointment(s) created in NDelius",
+            it.id,
+            resolutionId,
+            createdAppointments.size,
+          )
+        }
+        appointmentService.deleteCreatedAppointments(createdAppointments)
+        throw e
+      }
     }
 
     // the updated appointment (if any) comes first, so it remains the resolution's primary appointment
@@ -288,6 +334,70 @@ class EteService(
         deliusAppointmentIds = deliusAppointmentIds,
       ),
     )
+  }
+
+  /**
+   * A single course completion can't credit more than the whole requirement. This is checked before splitting,
+   * so an unreasonably large value can't produce an unreasonable number of appointments. Unlike the remaining
+   * time, the whole requirement isn't affected by appointments left in NDelius by an earlier failed attempt.
+   */
+  private fun ensureSplitCreditWithinRequirement(
+    crn: String,
+    creditTimeDetails: CourseCompletionCreditTimeDetailsDto,
+    contactOutcome: ContactOutcomeEntity?,
+  ) {
+    if (contactOutcome?.attended == false) return
+
+    // missing details are reported by the appointment validation
+    val unpaidWorkDetails = offenderService.getUnpaidWorkDetails(
+      UnpaidWorkDetailsIdDto(crn = crn, deliusEventNumber = creditTimeDetails.deliusEventNumber),
+    ) ?: return
+
+    val requirementMinutes = unpaidWorkDetails.requiredMinutes + unpaidWorkDetails.adjustments
+    if (creditTimeDetails.minutesToCredit > requirementMinutes) {
+      badRequest("Minutes to credit (${creditTimeDetails.minutesToCredit}) exceeds the total requirement time ($requirementMinutes minutes)")
+    }
+  }
+
+  /**
+   * Each appointment is validated on its own when it is created or updated, so the shares of a split
+   * course completion could each fit while their total does not. Check the total before the appointments
+   * are created or updated, using the same limits as [AppointmentValidationService]. Call this after
+   * removing any appointments left by an earlier failed attempt, so their time isn't counted.
+   */
+  private fun ensureSplitCreditFitsRemainingTime(
+    crn: String,
+    creditTimeDetails: CourseCompletionCreditTimeDetailsDto,
+    contactOutcome: ContactOutcomeEntity?,
+    existingAppointment: AppointmentDto?,
+  ) {
+    if (contactOutcome?.attended == false) return
+
+    // missing details are reported by the appointment validation
+    val unpaidWorkDetails = offenderService.getUnpaidWorkDetails(
+      UnpaidWorkDetailsIdDto(crn = crn, deliusEventNumber = creditTimeDetails.deliusEventNumber),
+    ) ?: return
+
+    val minutesToCredit = creditTimeDetails.minutesToCredit
+    // time already credited to the appointment being updated is replaced, so is available again
+    val minutesAlreadyCredited = existingAppointment?.let {
+      if (it.offender.crn != crn || it.deliusEventNumber != creditTimeDetails.deliusEventNumber) {
+        badRequest("Appointment ${it.id} does not belong to CRN '$crn', event ${creditTimeDetails.deliusEventNumber}")
+      }
+      it.minutesCredited
+    } ?: 0L
+
+    val remainingRequirementMinutes = unpaidWorkDetails.requiredMinutes + unpaidWorkDetails.adjustments - unpaidWorkDetails.completedMinutes + minutesAlreadyCredited
+    if (minutesToCredit > remainingRequirementMinutes) {
+      badRequest("Minutes to credit ($minutesToCredit) exceeds the remaining requirement time ($remainingRequirementMinutes minutes)")
+    }
+
+    if (projectService.getProject(creditTimeDetails.projectCode)?.projectType?.group == ProjectTypeGroupDto.ETE) {
+      val remainingEteMinutes = unpaidWorkDetails.remainingEteMinutes + minutesAlreadyCredited
+      if (minutesToCredit > remainingEteMinutes) {
+        badRequest("Minutes to credit ($minutesToCredit) exceeds the remaining ETE time ($remainingEteMinutes minutes)")
+      }
+    }
   }
 
   private fun ensureAppointmentAvailableForResolution(appointmentId: Long) {

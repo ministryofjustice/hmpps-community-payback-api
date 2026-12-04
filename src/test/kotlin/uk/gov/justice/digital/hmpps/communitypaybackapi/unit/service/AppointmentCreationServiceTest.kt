@@ -10,6 +10,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.springframework.web.reactive.function.client.WebClientResponseException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.CommunityPaybackAndDeliusClient
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDCreatedAppointment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResult
@@ -179,6 +180,69 @@ class AppointmentCreationServiceTest {
         springEventPublisher.publishEvent(
           match { it is AppointmentCreatedEvent && it.appointmentEntity == appointmentEntity2 && it.trigger == TRIGGER },
         )
+      }
+    }
+  }
+
+  @Nested
+  inner class DeleteOrphanedAppointments {
+
+    @Test
+    fun `deletes any appointment with the ID generated for each request, ignoring those not found`() {
+      val appointment1 = CreateAppointmentDto.valid()
+      val appointment2 = CreateAppointmentDto.valid()
+      val appointment1Id = UUID.randomUUID()
+      val appointment2Id = UUID.randomUUID()
+      every { appointmentIdGenerator.generateId(appointment1) } returns appointment1Id
+      every { appointmentIdGenerator.generateId(appointment2) } returns appointment2Id
+      every { communityPaybackAndDeliusClient.deleteAppointment(appointment1Id) } throws WebClientResponseExceptionFactory.notFound()
+
+      service.deleteOrphanedAppointments(listOf(appointment1, appointment2))
+
+      verify(exactly = 1) {
+        communityPaybackAndDeliusClient.deleteAppointment(appointment1Id)
+        communityPaybackAndDeliusClient.deleteAppointment(appointment2Id)
+      }
+    }
+
+    @Test
+    fun `fails if an appointment cannot be deleted`() {
+      val appointment = CreateAppointmentDto.valid()
+      every { communityPaybackAndDeliusClient.deleteAppointment(any()) } throws WebClientResponseExceptionFactory.conflict()
+
+      assertThatThrownBy { service.deleteOrphanedAppointments(listOf(appointment)) }
+        .isInstanceOf(WebClientResponseException::class.java)
+    }
+  }
+
+  @Nested
+  inner class DeleteCreatedAppointments {
+
+    @Test
+    fun `deletes each appointment from NDelius by its reference`() {
+      val appointment1 = CreatedAppointmentDto(UUID.randomUUID(), ND_APPT1_ID)
+      val appointment2 = CreatedAppointmentDto(UUID.randomUUID(), ND_APPT2_ID)
+
+      service.deleteCreatedAppointments(listOf(appointment1, appointment2))
+
+      verify(exactly = 1) {
+        communityPaybackAndDeliusClient.deleteAppointment(appointment1.id)
+        communityPaybackAndDeliusClient.deleteAppointment(appointment2.id)
+      }
+    }
+
+    @Test
+    fun `continues deleting and does not throw when a deletion fails`() {
+      val appointment1 = CreatedAppointmentDto(UUID.randomUUID(), ND_APPT1_ID)
+      val appointment2 = CreatedAppointmentDto(UUID.randomUUID(), ND_APPT2_ID)
+      every { communityPaybackAndDeliusClient.deleteAppointment(appointment1.id) } throws WebClientResponseExceptionFactory.conflict()
+      every { communityPaybackAndDeliusClient.deleteAppointment(appointment2.id) } throws IllegalStateException("connection reset")
+
+      service.deleteCreatedAppointments(listOf(appointment1, appointment2))
+
+      verify(exactly = 1) {
+        communityPaybackAndDeliusClient.deleteAppointment(appointment1.id)
+        communityPaybackAndDeliusClient.deleteAppointment(appointment2.id)
       }
     }
   }
