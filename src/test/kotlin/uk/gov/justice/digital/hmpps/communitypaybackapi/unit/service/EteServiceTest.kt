@@ -155,6 +155,27 @@ class EteServiceTest {
     }
 
     @Test
+    fun `rejects an already linked appointment before creating split appointments or updating Delius`() {
+      every { eteCourseCompletionEventResolutionRepository.existsByDeliusAppointmentId(listOf(123L)) } returns listOf(123L)
+
+      val exception = assertThrows<ConflictException> {
+        eteService.recordCourseCompletionResolution(event.id, resolution.copy(creditTimeDetails = details.copy(appointmentIdToUpdate = 123L)))
+      }
+
+      assertThat(exception.message).contains("Appointment 123 is already linked")
+      verify(exactly = 1) {
+        eteCourseCompletionEventResolutionRepository.existsByDeliusAppointmentId(listOf(123L))
+      }
+      verify(exactly = 0) {
+        appointmentService.getAppointment(any())
+        appointmentService.createAppointment(any(), any())
+        appointmentService.createAppointmentsForProject(any(), any())
+        appointmentService.updateAppointment(any(), any(), any())
+        eteCourseCompletionEventResolutionRepository.save(any<EteCourseCompletionEventResolutionEntity>())
+      }
+    }
+
+    @Test
     fun `credits 25 hours by updating an existing appointment and creating another on the same date`() {
       val existing = AppointmentDto.valid()
       every { appointmentService.getAppointment(any()) } returns existing
@@ -162,6 +183,12 @@ class EteServiceTest {
       val updateResolution = resolution.copy(creditTimeDetails = details.copy(appointmentIdToUpdate = 123L))
 
       eteService.recordCourseCompletionResolution(event.id, updateResolution)
+
+      verifyOrder {
+        eteCourseCompletionEventResolutionRepository.existsByDeliusAppointmentId(listOf(123L))
+        appointmentService.createAppointment(any(), any())
+        appointmentService.updateAppointment(any(), any(), any())
+      }
 
       verify(exactly = 1) {
         appointmentService.updateAppointment(

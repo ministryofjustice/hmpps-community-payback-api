@@ -241,6 +241,7 @@ class EteService(
     )
 
     val creditTimeDetails = requireNotNull(courseCompletionResolution.creditTimeDetails)
+    creditTimeDetails.appointmentIdToUpdate?.let { ensureAppointmentAvailableForResolution(it) }
     val appointmentResolutions = eteMapper.splitCreditTimeResolution(courseCompletionResolution)
     val primaryResolution = appointmentResolutions.first()
     val existingAppointment = creditTimeDetails.appointmentIdToUpdate?.let {
@@ -285,6 +286,12 @@ class EteService(
         deliusAppointmentIds = deliusAppointmentIds,
       ),
     )
+  }
+
+  private fun ensureAppointmentAvailableForResolution(appointmentId: Long) {
+    if (eteCourseCompletionEventResolutionRepository.existsByDeliusAppointmentId(listOf(appointmentId)).isNotEmpty()) {
+      throw ConflictException("Appointment $appointmentId is already linked to a course completion resolution")
+    }
   }
 
   private fun dontCreditTime(
