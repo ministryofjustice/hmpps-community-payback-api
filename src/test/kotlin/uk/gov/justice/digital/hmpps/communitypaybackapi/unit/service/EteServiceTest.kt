@@ -80,23 +80,26 @@ class EteServiceTest {
 
   @RelaxedMockK
   lateinit var courseCompletionAutoResolutionService: CourseCompletionAutoResolutionService
+
   private lateinit var eteService: EteService
 
   @BeforeEach
   fun setUp() {
-    eteService = EteService(
-      eteMappers,
-      eteCourseCompletionEventEntityRepository,
-      eteCourseCompletionEventResolutionRepository,
-      appointmentService,
-      eteValidationService,
-      contextService,
-      springEventPublisher,
-      courseCompletionAutoResolutionService,
-      courseCompletionAutoResolutionEnabled = false,
-    )
+    eteService = buildEteService()
     every { eteCourseCompletionEventResolutionRepository.save(any<EteCourseCompletionEventResolutionEntity>()) } returnsArgument 0
   }
+
+  private fun buildEteService(eteMappers: EteMappers = this.eteMappers) = EteService(
+    eteMappers,
+    eteCourseCompletionEventEntityRepository,
+    eteCourseCompletionEventResolutionRepository,
+    appointmentService,
+    eteValidationService,
+    contextService,
+    springEventPublisher,
+    courseCompletionAutoResolutionService,
+    courseCompletionAutoResolutionEnabled = false,
+  )
 
   @Nested
   inner class SplitCourseCompletionResolution {
@@ -105,17 +108,18 @@ class EteServiceTest {
       minutesToCredit = 1500,
       appointmentIdToUpdate = null,
       date = LocalDate.of(2026, 1, 20),
+      notes = "User notes",
     )
     private val resolution = CourseCompletionResolutionDto.valid().copy(
       type = CourseCompletionResolutionTypeDto.CREDIT_TIME,
       creditTimeDetails = details,
     )
+    private val updateResolution = resolution.copy(creditTimeDetails = details.copy(appointmentIdToUpdate = 123L))
     private val saved = slot<EteCourseCompletionEventResolutionEntity>()
 
     @BeforeEach
     fun setUpSplitResolution() {
-      eteMappers = EteMappers(contextService, mockk(relaxed = true), mockk(relaxed = true), eteCourseCompletionEventEntityRepository)
-      setUp()
+      eteService = buildEteService(EteMappers(contextService, mockk(relaxed = true), mockk(relaxed = true), eteCourseCompletionEventEntityRepository))
       every { eteCourseCompletionEventEntityRepository.findIdForUpdate(event.id) } returns event.id
       every { eteCourseCompletionEventEntityRepository.findByIdOrNull(event.id) } returns event
       every { eteCourseCompletionEventEntityRepository.findAllWithFilters(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns PageImpl(listOf(event))
@@ -139,6 +143,8 @@ class EteServiceTest {
         assertThat(it.date).isEqualTo(details.date)
         assertThat(Duration.between(it.startTime, it.endTime).toMinutes()).isEqualTo(750L)
       }
+      assertThat(batch.captured.appointments[0].notes).contains("User notes").contains("Course completion appointment 1 of 2")
+      assertThat(batch.captured.appointments[1].notes).contains("User notes").contains("Course completion appointment 2 of 2")
       verify(exactly = 1) {
         appointmentService.createAppointmentsForProject(
           any(),
@@ -151,6 +157,7 @@ class EteServiceTest {
       assertThat(saved.captured.minutesCredited).isEqualTo(1500L)
       assertThat(saved.captured.deliusAppointmentId).isEqualTo(456L)
       assertThat(saved.captured.deliusAppointmentIds).containsExactly(456L, 789L)
+      assertThat(saved.captured.deliusAppointmentCreated).isTrue()
       assertThat(saved.captured.notes).isEqualTo(details.notes)
     }
 
@@ -168,7 +175,6 @@ class EteServiceTest {
       }
       verify(exactly = 0) {
         appointmentService.getAppointment(any())
-        appointmentService.createAppointment(any(), any())
         appointmentService.createAppointmentsForProject(any(), any())
         appointmentService.updateAppointment(any(), any(), any())
         eteCourseCompletionEventResolutionRepository.save(any<EteCourseCompletionEventResolutionEntity>())
@@ -179,14 +185,16 @@ class EteServiceTest {
     fun `credits 25 hours by updating an existing appointment and creating another on the same date`() {
       val existing = AppointmentDto.valid()
       every { appointmentService.getAppointment(any()) } returns existing
-      every { appointmentService.createAppointment(any(), any()) } returns CreatedAppointmentDto(UUID.randomUUID(), 456L)
-      val updateResolution = resolution.copy(creditTimeDetails = details.copy(appointmentIdToUpdate = 123L))
+      val batch = slot<CreateAppointmentsDto>()
+      every { appointmentService.createAppointmentsForProject(capture(batch), any()) } returns listOf(
+        CreatedAppointmentDto(UUID.randomUUID(), 456L),
+      )
 
       eteService.recordCourseCompletionResolution(event.id, updateResolution)
 
       verifyOrder {
         eteCourseCompletionEventResolutionRepository.existsByDeliusAppointmentId(listOf(123L))
-        appointmentService.createAppointment(any(), any())
+        appointmentService.createAppointmentsForProject(any(), any())
         appointmentService.updateAppointment(any(), any(), any())
       }
 
@@ -194,21 +202,25 @@ class EteServiceTest {
         appointmentService.updateAppointment(
           existing,
           match {
-            it.date == details.date && Duration.between(it.startTime, it.endTime).toMinutes() == 750L
-          },
-          match { it.triggeredBy == saved.captured.id.toString() },
-        )
-        appointmentService.createAppointment(
-          match {
-            it.date == details.date && Duration.between(it.startTime, it.endTime).toMinutes() == 750L
+            it.date == details.date &&
+              Duration.between(it.startTime, it.endTime).toMinutes() == 750L &&
+              it.notes!!.contains("User notes") &&
+              it.notes!!.contains("Course completion appointment 1 of 2")
           },
           match { it.triggeredBy == saved.captured.id.toString() },
         )
       }
-      verify(exactly = 0) { appointmentService.createAppointmentsForProject(any(), any()) }
+      val createdAppointment = batch.captured.appointments.single()
+      assertThat(createdAppointment.date).isEqualTo(details.date)
+      assertThat(Duration.between(createdAppointment.startTime, createdAppointment.endTime).toMinutes()).isEqualTo(750L)
+      assertThat(createdAppointment.notes).contains("Course completion appointment 2 of 2")
+      verify(exactly = 1) {
+        appointmentService.createAppointmentsForProject(any(), match { it.triggeredBy == saved.captured.id.toString() })
+      }
       assertThat(saved.captured.minutesCredited).isEqualTo(1500L)
       assertThat(saved.captured.deliusAppointmentId).isEqualTo(123L)
       assertThat(saved.captured.deliusAppointmentIds).containsExactly(123L, 456L)
+      assertThat(saved.captured.deliusAppointmentCreated).isFalse()
       assertThat(saved.captured.notes).isEqualTo(details.notes)
     }
   }

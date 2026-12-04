@@ -57,6 +57,8 @@ class EteMappers(
       resolution.copy(
         creditTimeDetails = details.copy(
           minutesToCredit = minutesPerAppointment + if (index < remainingMinutes) 1 else 0,
+          // the numbered note is required: appointment IDs are a hash of the create request, so without
+          // it equal shares (e.g. 24 hours as 2 x 12 hours) would produce identical requests and IDs
           notes = if (appointmentCount == 1) {
             details.notes
           } else {
