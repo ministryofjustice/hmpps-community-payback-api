@@ -29,6 +29,12 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionReso
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreatedAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.EteCourseCompletionShowCourseFailuresDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectTypeDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectTypeGroupDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsIdDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.BadRequestException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.ConflictException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventTriggerType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionDraftResolutionEntity
@@ -47,6 +53,8 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ContextService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.CourseCompletionAutoResolutionService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.EteService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.EteValidationService
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.OffenderService
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ProjectService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.SpringEventPublisher
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.EteMappers
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toDto
@@ -82,6 +90,12 @@ class EteServiceTest {
   @RelaxedMockK
   lateinit var courseCompletionAutoResolutionService: CourseCompletionAutoResolutionService
 
+  @RelaxedMockK
+  lateinit var offenderService: OffenderService
+
+  @RelaxedMockK
+  lateinit var projectService: ProjectService
+
   private lateinit var eteService: EteService
 
   @BeforeEach
@@ -99,6 +113,8 @@ class EteServiceTest {
     contextService,
     springEventPublisher,
     courseCompletionAutoResolutionService,
+    offenderService = offenderService,
+    projectService = projectService,
     courseCompletionAutoResolutionEnabled = false,
   )
 
@@ -126,6 +142,20 @@ class EteServiceTest {
       every { eteCourseCompletionEventEntityRepository.findAllWithFilters(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns PageImpl(listOf(event))
       every { eteValidationService.validate(any(), any()) } returns ValidationResult.success()
       every { eteCourseCompletionEventResolutionRepository.save(capture(saved)) } answers { firstArg() }
+      setUpRemainingTime(remainingRequirementMinutes = 18000, remainingEteMinutes = 5400, projectTypeGroup = ProjectTypeGroupDto.ETE)
+    }
+
+    private fun setUpRemainingTime(remainingRequirementMinutes: Long, remainingEteMinutes: Long, projectTypeGroup: ProjectTypeGroupDto) {
+      every { offenderService.getUnpaidWorkDetails(UnpaidWorkDetailsIdDto(resolution.crn!!, details.deliusEventNumber)) } returns
+        UnpaidWorkDetailsDto.valid().copy(
+          requiredMinutes = remainingRequirementMinutes + 600,
+          adjustments = 0,
+          completedMinutes = 600,
+          remainingEteMinutes = remainingEteMinutes,
+        )
+      every { projectService.getProject(details.projectCode) } returns ProjectDto.valid().copy(
+        projectType = ProjectTypeDto.valid().copy(group = projectTypeGroup),
+      )
     }
 
     @Test
@@ -243,6 +273,55 @@ class EteServiceTest {
       }
       verify(exactly = 0) { eteCourseCompletionEventResolutionRepository.save(any<EteCourseCompletionEventResolutionEntity>()) }
     }
+
+    @Test
+    fun `rejects a split credit that exceeds the remaining requirement time, before creating anything`() {
+      setUpRemainingTime(remainingRequirementMinutes = 1499, remainingEteMinutes = 5400, projectTypeGroup = ProjectTypeGroupDto.ETE)
+
+      assertThatThrownBy { eteService.recordCourseCompletionResolution(event.id, resolution) }
+        .isInstanceOf(BadRequestException::class.java)
+        .hasMessage("Minutes to credit (1500) exceeds the remaining requirement time (1499 minutes)")
+
+      verify(exactly = 0) {
+        appointmentService.createAppointmentsForProject(any(), any())
+        appointmentService.updateAppointment(any(), any(), any())
+      }
+    }
+
+    @Test
+    fun `rejects a split credit that exceeds the remaining ETE time on an ETE project, before creating anything`() {
+      setUpRemainingTime(remainingRequirementMinutes = 18000, remainingEteMinutes = 1499, projectTypeGroup = ProjectTypeGroupDto.ETE)
+
+      assertThatThrownBy { eteService.recordCourseCompletionResolution(event.id, resolution) }
+        .isInstanceOf(BadRequestException::class.java)
+        .hasMessage("Minutes to credit (1500) exceeds the remaining ETE time (1499 minutes)")
+
+      verify(exactly = 0) { appointmentService.createAppointmentsForProject(any(), any()) }
+    }
+
+    @Test
+    fun `does not check the remaining ETE time on a project that is not ETE`() {
+      setUpRemainingTime(remainingRequirementMinutes = 18000, remainingEteMinutes = 0, projectTypeGroup = ProjectTypeGroupDto.GROUP)
+      every { appointmentService.createAppointmentsForProject(any(), any()) } returns listOf(
+        CreatedAppointmentDto(UUID.randomUUID(), 456L),
+        CreatedAppointmentDto(UUID.randomUUID(), 789L),
+      )
+
+      eteService.recordCourseCompletionResolution(event.id, resolution)
+
+      verify(exactly = 1) { appointmentService.createAppointmentsForProject(any(), any()) }
+    }
+
+    @Test
+    fun `time already credited to the appointment being updated counts towards the remaining time`() {
+      setUpRemainingTime(remainingRequirementMinutes = 1000, remainingEteMinutes = 1000, projectTypeGroup = ProjectTypeGroupDto.ETE)
+      every { appointmentService.getAppointment(any()) } returns AppointmentDto.valid().copy(minutesCredited = 500)
+      every { appointmentService.createAppointmentsForProject(any(), any()) } returns listOf(CreatedAppointmentDto(UUID.randomUUID(), 456L))
+
+      eteService.recordCourseCompletionResolution(event.id, updateResolution)
+
+      verify(exactly = 1) { appointmentService.updateAppointment(any(), any(), any()) }
+    }
   }
 
   @Nested
@@ -277,6 +356,8 @@ class EteServiceTest {
         contextService,
         springEventPublisher,
         courseCompletionAutoResolutionService,
+        offenderService = offenderService,
+        projectService = projectService,
         courseCompletionAutoResolutionEnabled = true,
       )
 
@@ -302,6 +383,8 @@ class EteServiceTest {
         contextService,
         springEventPublisher,
         courseCompletionAutoResolutionService,
+        offenderService = offenderService,
+        projectService = projectService,
         courseCompletionAutoResolutionEnabled = true,
       )
 
@@ -336,6 +419,8 @@ class EteServiceTest {
         contextService,
         springEventPublisher,
         courseCompletionAutoResolutionService = io.mockk.mockk(),
+        offenderService = offenderService,
+        projectService = projectService,
         courseCompletionAutoResolutionEnabled = false,
       )
 
@@ -756,6 +841,8 @@ class EteServiceTest {
         contextService,
         springEventPublisher,
         courseCompletionAutoResolutionService,
+        offenderService = offenderService,
+        projectService = projectService,
         courseCompletionAutoResolutionEnabled = false,
         lockTimeout = Duration.ofMillis(1500),
       )
@@ -777,6 +864,8 @@ class EteServiceTest {
           contextService,
           springEventPublisher,
           courseCompletionAutoResolutionService,
+          offenderService = offenderService,
+          projectService = projectService,
           courseCompletionAutoResolutionEnabled = false,
           lockTimeout = Duration.ZERO,
         )

@@ -11,6 +11,8 @@ import org.springframework.transaction.annotation.Transactional
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.badRequest
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResultItem
 import uk.gov.justice.digital.hmpps.communitypaybackapi.config.CourseCompletionVisibilityConfig
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionCreditTimeDetailsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionDraftResolutionDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionRecommendationDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionDto
@@ -20,9 +22,12 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.DeliusAppointmentIdD
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.EteCourseCompletionEventDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.EteCourseCompletionResolutionStatusDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.EteCourseCompletionShowCourseFailuresDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectTypeGroupDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsIdDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.BadRequestException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.ConflictException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventTriggerType
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntityRepository.CourseFailureFilter
@@ -49,6 +54,8 @@ class EteService(
   private val contextService: ContextService,
   private val springEventPublisher: SpringEventPublisher,
   private val courseCompletionAutoResolutionService: CourseCompletionAutoResolutionService,
+  private val offenderService: OffenderService,
+  private val projectService: ProjectService,
 
   @Value("\${course.completions.auto-resolution.enabled:false}")
   private val courseCompletionAutoResolutionEnabled: Boolean,
@@ -191,7 +198,7 @@ class EteService(
     }
 
     when (courseCompletionResolution.type) {
-      CourseCompletionResolutionTypeDto.CREDIT_TIME -> creditTime(courseCompletionResolution, courseCompletionEvent)
+      CourseCompletionResolutionTypeDto.CREDIT_TIME -> creditTime(courseCompletionResolution, courseCompletionEvent, validationContext.contactOutcomeEntity)
       CourseCompletionResolutionTypeDto.DONT_CREDIT_TIME -> dontCreditTime(courseCompletionResolution, courseCompletionEvent)
     }
 
@@ -234,6 +241,7 @@ class EteService(
   private fun creditTime(
     courseCompletionResolution: CourseCompletionResolutionDto,
     courseCompletionEvent: EteCourseCompletionEventEntity,
+    contactOutcome: ContactOutcomeEntity?,
   ) {
     val resolutionId = UUID.randomUUID()
     val appointmentEventTrigger = AppointmentEventTrigger(
@@ -249,6 +257,15 @@ class EteService(
         deliusAppointmentId = it,
       )
       appointmentService.getAppointment(appointmentId) ?: badRequest("Appointment not found with ID '$appointmentId'")
+    }
+
+    if (creditTimeDetails.minutesToCredit > EteMappers.MAX_APPOINTMENT_MINUTES) {
+      ensureSplitCreditFitsRemainingTime(
+        crn = requireNotNull(courseCompletionResolution.crn),
+        creditTimeDetails = creditTimeDetails,
+        contactOutcome = contactOutcome,
+        existingAppointment = existingAppointment,
+      )
     }
 
     val appointmentResolutions = eteMapper.splitCreditTimeResolution(courseCompletionResolution)
@@ -303,6 +320,41 @@ class EteService(
         deliusAppointmentIds = deliusAppointmentIds,
       ),
     )
+  }
+
+  /**
+   * Each appointment is validated on its own when it is created or updated, so the shares of a split
+   * course completion could each fit while their total does not. Check the total before anything is
+   * written to NDelius, using the same limits as [AppointmentValidationService].
+   */
+  private fun ensureSplitCreditFitsRemainingTime(
+    crn: String,
+    creditTimeDetails: CourseCompletionCreditTimeDetailsDto,
+    contactOutcome: ContactOutcomeEntity?,
+    existingAppointment: AppointmentDto?,
+  ) {
+    if (contactOutcome?.attended == false) return
+
+    // missing details are reported by the appointment validation
+    val unpaidWorkDetails = offenderService.getUnpaidWorkDetails(
+      UnpaidWorkDetailsIdDto(crn = crn, deliusEventNumber = creditTimeDetails.deliusEventNumber),
+    ) ?: return
+
+    val minutesToCredit = creditTimeDetails.minutesToCredit
+    // time already credited to the appointment being updated is replaced, so is available again
+    val minutesAlreadyCredited = existingAppointment?.minutesCredited ?: 0L
+
+    val remainingRequirementMinutes = unpaidWorkDetails.requiredMinutes + unpaidWorkDetails.adjustments - unpaidWorkDetails.completedMinutes + minutesAlreadyCredited
+    if (minutesToCredit > remainingRequirementMinutes) {
+      badRequest("Minutes to credit ($minutesToCredit) exceeds the remaining requirement time ($remainingRequirementMinutes minutes)")
+    }
+
+    if (projectService.getProject(creditTimeDetails.projectCode)?.projectType?.group == ProjectTypeGroupDto.ETE) {
+      val remainingEteMinutes = unpaidWorkDetails.remainingEteMinutes + minutesAlreadyCredited
+      if (minutesToCredit > remainingEteMinutes) {
+        badRequest("Minutes to credit ($minutesToCredit) exceeds the remaining ETE time ($remainingEteMinutes minutes)")
+      }
+    }
   }
 
   private fun ensureAppointmentAvailableForResolution(appointmentId: Long) {
