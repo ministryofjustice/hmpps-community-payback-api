@@ -8,6 +8,7 @@ import io.mockk.slot
 import io.mockk.verify
 import io.mockk.verifyOrder
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
@@ -217,11 +218,30 @@ class EteServiceTest {
       verify(exactly = 1) {
         appointmentService.createAppointmentsForProject(any(), match { it.triggeredBy == saved.captured.id.toString() })
       }
+      verify(exactly = 0) { appointmentService.deleteCreatedAppointments(any()) }
       assertThat(saved.captured.minutesCredited).isEqualTo(1500L)
       assertThat(saved.captured.deliusAppointmentId).isEqualTo(123L)
       assertThat(saved.captured.deliusAppointmentIds).containsExactly(123L, 456L)
       assertThat(saved.captured.deliusAppointmentCreated).isFalse()
       assertThat(saved.captured.notes).isEqualTo(details.notes)
+    }
+
+    @Test
+    fun `deletes the appointments it created if updating the existing appointment fails`() {
+      every { appointmentService.getAppointment(any()) } returns AppointmentDto.valid()
+      val created = listOf(CreatedAppointmentDto(UUID.randomUUID(), 456L))
+      every { appointmentService.createAppointmentsForProject(any(), any()) } returns created
+      val updateFailure = ConflictException("Appointment has been updated by someone else")
+      every { appointmentService.updateAppointment(any(), any(), any()) } throws updateFailure
+
+      assertThatThrownBy { eteService.recordCourseCompletionResolution(event.id, updateResolution) }.isSameAs(updateFailure)
+
+      verifyOrder {
+        appointmentService.createAppointmentsForProject(any(), any())
+        appointmentService.updateAppointment(any(), any(), any())
+        appointmentService.deleteCreatedAppointments(created)
+      }
+      verify(exactly = 0) { eteCourseCompletionEventResolutionRepository.save(any<EteCourseCompletionEventResolutionEntity>()) }
     }
   }
 

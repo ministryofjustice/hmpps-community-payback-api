@@ -182,4 +182,36 @@ class AppointmentCreationServiceTest {
       }
     }
   }
+
+  @Nested
+  inner class DeleteCreatedAppointments {
+
+    @Test
+    fun `deletes each appointment from NDelius by its reference`() {
+      val appointment1 = CreatedAppointmentDto(UUID.randomUUID(), ND_APPT1_ID)
+      val appointment2 = CreatedAppointmentDto(UUID.randomUUID(), ND_APPT2_ID)
+
+      service.deleteCreatedAppointments(listOf(appointment1, appointment2))
+
+      verify(exactly = 1) {
+        communityPaybackAndDeliusClient.deleteAppointment(appointment1.id)
+        communityPaybackAndDeliusClient.deleteAppointment(appointment2.id)
+      }
+    }
+
+    @Test
+    fun `continues deleting and does not throw when a deletion fails`() {
+      val appointment1 = CreatedAppointmentDto(UUID.randomUUID(), ND_APPT1_ID)
+      val appointment2 = CreatedAppointmentDto(UUID.randomUUID(), ND_APPT2_ID)
+      every { communityPaybackAndDeliusClient.deleteAppointment(appointment1.id) } throws WebClientResponseExceptionFactory.conflict()
+      every { communityPaybackAndDeliusClient.deleteAppointment(appointment2.id) } throws IllegalStateException("connection reset")
+
+      service.deleteCreatedAppointments(listOf(appointment1, appointment2))
+
+      verify(exactly = 1) {
+        communityPaybackAndDeliusClient.deleteAppointment(appointment1.id)
+        communityPaybackAndDeliusClient.deleteAppointment(appointment2.id)
+      }
+    }
+  }
 }

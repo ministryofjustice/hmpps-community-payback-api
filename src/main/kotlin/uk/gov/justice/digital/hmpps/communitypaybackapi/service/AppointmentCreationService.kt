@@ -1,6 +1,7 @@
 package uk.gov.justice.digital.hmpps.communitypaybackapi.service
 
 import jakarta.transaction.Transactional
+import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.web.reactive.function.client.WebClientResponseException
@@ -29,6 +30,10 @@ class AppointmentCreationService(
   private val springEventPublisher: SpringEventPublisher,
   private val appointmentIdGenerator: AppointmentIdGenerator,
 ) {
+
+  private companion object {
+    val log = LoggerFactory.getLogger(AppointmentCreationService::class.java)
+  }
 
   @Transactional
   fun createAppointment(
@@ -99,6 +104,22 @@ class AppointmentCreationService(
     }
 
     return creationResponse.map { it.toDto() }
+  }
+
+  /**
+   * Best-effort removal from NDelius of appointments created earlier in a request that then failed.
+   * Our own records are removed by the transaction rollback; NDelius' are not.
+   * Failures are logged rather than thrown so the original error is the one reported.
+   */
+  @Suppress("TooGenericExceptionCaught")
+  fun deleteCreatedAppointments(appointments: List<CreatedAppointmentDto>) {
+    appointments.forEach {
+      try {
+        deleteOrphanedAppointmentIfExists(it.id)
+      } catch (e: Exception) {
+        log.error("Failed to delete appointment {} (NDelius ID {}) from NDelius after a failed request", it.id, it.deliusId, e)
+      }
+    }
   }
 
   private fun deleteOrphanedAppointmentIfExists(reference: UUID) {

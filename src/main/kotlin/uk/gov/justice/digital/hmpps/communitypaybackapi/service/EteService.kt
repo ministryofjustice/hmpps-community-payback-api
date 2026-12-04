@@ -230,6 +230,7 @@ class EteService(
     }
   }
 
+  @Suppress("TooGenericExceptionCaught")
   private fun creditTime(
     courseCompletionResolution: CourseCompletionResolutionDto,
     courseCompletionEvent: EteCourseCompletionEventEntity,
@@ -266,15 +267,29 @@ class EteService(
     }
 
     existingAppointment?.let {
-      appointmentService.updateAppointment(
-        existingAppointment = it,
-        update = eteMapper.toUpdateAppointmentDto(
-          courseCompletionResolution = appointmentResolutions.first(),
-          courseCompletionEvent = courseCompletionEvent,
+      try {
+        appointmentService.updateAppointment(
           existingAppointment = it,
-        ),
-        trigger = appointmentEventTrigger,
-      )
+          update = eteMapper.toUpdateAppointmentDto(
+            courseCompletionResolution = appointmentResolutions.first(),
+            courseCompletionEvent = courseCompletionEvent,
+            existingAppointment = it,
+          ),
+          trigger = appointmentEventTrigger,
+        )
+      } catch (e: Exception) {
+        // the rollback only removes our records, so remove the appointments already created in NDelius (see ADR 0005)
+        if (createdAppointments.isNotEmpty()) {
+          log.warn(
+            "Updating appointment {} failed for course completion resolution {}, deleting {} appointment(s) created in NDelius",
+            it.id,
+            resolutionId,
+            createdAppointments.size,
+          )
+        }
+        appointmentService.deleteCreatedAppointments(createdAppointments)
+        throw e
+      }
     }
 
     // the updated appointment (if any) comes first, so it remains the resolution's primary appointment
