@@ -30,6 +30,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreatedAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.EteCourseCompletionShowCourseFailuresDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.OffenderDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectTypeDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectTypeGroupDto
@@ -46,6 +47,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompleti
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventResolutionEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventResolutionRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.valid
+import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.validFull
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.listener.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.listener.EducationCourseCompletionMessage
@@ -146,6 +148,12 @@ class EteServiceTest {
       setUpRemainingTime(remainingRequirementMinutes = 18000, remainingEteMinutes = 5400, projectTypeGroup = ProjectTypeGroupDto.ETE)
     }
 
+    // an appointment for the same person and event as the resolution
+    private fun existingAppointment() = AppointmentDto.valid().copy(
+      offender = OffenderDto.validFull().copy(crn = resolution.crn!!),
+      deliusEventNumber = details.deliusEventNumber,
+    )
+
     private fun setUpRemainingTime(remainingRequirementMinutes: Long, remainingEteMinutes: Long, projectTypeGroup: ProjectTypeGroupDto) {
       every { offenderService.getUnpaidWorkDetails(UnpaidWorkDetailsIdDto(resolution.crn!!, details.deliusEventNumber)) } returns
         UnpaidWorkDetailsDto.valid().copy(
@@ -215,7 +223,7 @@ class EteServiceTest {
 
     @Test
     fun `credits 25 hours by updating an existing appointment and creating another on the same date`() {
-      val existing = AppointmentDto.valid()
+      val existing = existingAppointment()
       every { appointmentService.getAppointment(any()) } returns existing
       val batch = slot<CreateAppointmentsDto>()
       every { appointmentService.createAppointmentsForProject(capture(batch), any()) } returns listOf(
@@ -259,7 +267,7 @@ class EteServiceTest {
 
     @Test
     fun `deletes the appointments it created if updating the existing appointment fails`() {
-      every { appointmentService.getAppointment(any()) } returns AppointmentDto.valid()
+      every { appointmentService.getAppointment(any()) } returns existingAppointment()
       val created = listOf(CreatedAppointmentDto(UUID.randomUUID(), 456L))
       every { appointmentService.createAppointmentsForProject(any(), any()) } returns created
       val updateFailure = ConflictException("Appointment has been updated by someone else")
@@ -337,7 +345,7 @@ class EteServiceTest {
 
     @Test
     fun `when updating, removes only the appointments it would create`() {
-      every { appointmentService.getAppointment(any()) } returns AppointmentDto.valid()
+      every { appointmentService.getAppointment(any()) } returns existingAppointment()
       val orphans = slot<List<CreateAppointmentDto>>()
       every { appointmentService.deleteOrphanedAppointments(capture(orphans)) } returns Unit
       every { appointmentService.createAppointmentsForProject(any(), any()) } returns listOf(CreatedAppointmentDto(UUID.randomUUID(), 456L))
@@ -388,12 +396,27 @@ class EteServiceTest {
     @Test
     fun `time already credited to the appointment being updated counts towards the remaining time`() {
       setUpRemainingTime(remainingRequirementMinutes = 1000, remainingEteMinutes = 1000, projectTypeGroup = ProjectTypeGroupDto.ETE)
-      every { appointmentService.getAppointment(any()) } returns AppointmentDto.valid().copy(minutesCredited = 500)
+      every { appointmentService.getAppointment(any()) } returns existingAppointment().copy(minutesCredited = 500)
       every { appointmentService.createAppointmentsForProject(any(), any()) } returns listOf(CreatedAppointmentDto(UUID.randomUUID(), 456L))
 
       eteService.recordCourseCompletionResolution(event.id, updateResolution)
 
       verify(exactly = 1) { appointmentService.updateAppointment(any(), any(), any()) }
+    }
+
+    @Test
+    fun `rejects updating an appointment for a different person or event, before creating anything`() {
+      val otherPersonsAppointment = existingAppointment().copy(offender = OffenderDto.validFull().copy(crn = "X999999"))
+      every { appointmentService.getAppointment(any()) } returns otherPersonsAppointment
+
+      assertThatThrownBy { eteService.recordCourseCompletionResolution(event.id, updateResolution) }
+        .isInstanceOf(BadRequestException::class.java)
+        .hasMessage("Appointment ${otherPersonsAppointment.id} does not belong to CRN '${resolution.crn}', event ${details.deliusEventNumber}")
+
+      verify(exactly = 0) {
+        appointmentService.createAppointmentsForProject(any(), any())
+        appointmentService.updateAppointment(any(), any(), any())
+      }
     }
   }
 
