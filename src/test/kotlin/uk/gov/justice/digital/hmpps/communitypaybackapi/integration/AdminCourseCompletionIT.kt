@@ -1013,6 +1013,7 @@ class AdminCourseCompletionIT : IntegrationTestBase() {
       WireMock.verify(
         1,
         WireMock.putRequestedFor(urlEqualTo("/community-payback-and-delius/projects/$PROJECT_CODE/appointments/$existingAppointmentId"))
+          .withRequestBody(matchingJsonPath("$.minutesCredited", equalTo("750")))
           .withRequestBody(matchingJsonPath("$.notes", containing("Credit the full course completion duration")))
           .withRequestBody(matchingJsonPath("$.notes", containing("Course completion appointment 1 of 2"))),
       )
