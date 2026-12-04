@@ -58,9 +58,11 @@ data class EteCourseCompletionEventResolutionEntity(
   @Column(name = "delius_appointment_id")
   val deliusAppointmentIds: List<Long> = emptyList(),
   /**
-   * true = project created
-   * false = project updated
-   * null = project not created or updated
+   * Refers to [deliusAppointmentId] only. Any further entries in [deliusAppointmentIds] were always created.
+   *
+   * true = appointment created
+   * false = appointment updated
+   * null = appointment not created or updated
    */
   val deliusAppointmentCreated: Boolean? = null,
   val projectCode: String? = null,

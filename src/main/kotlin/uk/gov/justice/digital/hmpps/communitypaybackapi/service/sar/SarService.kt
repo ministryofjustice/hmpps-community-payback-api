@@ -1,5 +1,6 @@
 package uk.gov.justice.digital.hmpps.communitypaybackapi.service.sar
 
+import jakarta.transaction.Transactional
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -18,6 +19,8 @@ class SarService(
     val log: Logger = LoggerFactory.getLogger(this::class.java)
   }
 
+  // the resolution's appointment ids are lazily loaded
+  @Transactional
   override fun getProbationContentFor(
     crn: String,
     fromDate: LocalDate?,
