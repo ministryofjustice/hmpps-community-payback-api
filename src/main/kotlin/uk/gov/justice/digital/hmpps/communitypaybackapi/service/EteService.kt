@@ -242,8 +242,6 @@ class EteService(
 
     val creditTimeDetails = requireNotNull(courseCompletionResolution.creditTimeDetails)
     creditTimeDetails.appointmentIdToUpdate?.let { ensureAppointmentAvailableForResolution(it) }
-    val appointmentResolutions = eteMapper.splitCreditTimeResolution(courseCompletionResolution)
-    val primaryResolution = appointmentResolutions.first()
     val existingAppointment = creditTimeDetails.appointmentIdToUpdate?.let {
       val appointmentId = DeliusAppointmentIdDto(
         projectCode = creditTimeDetails.projectCode,
@@ -251,14 +249,18 @@ class EteService(
       )
       appointmentService.getAppointment(appointmentId) ?: badRequest("Appointment not found with ID '$appointmentId'")
     }
-    val appointmentsToCreate = appointmentResolutions.filter { it.creditTimeDetails!!.appointmentIdToUpdate == null }
-      .map { eteMapper.toCreateAppointmentDto(it, courseCompletionEvent) }
 
-    val createdAppointments = when (appointmentsToCreate.size) {
-      0 -> emptyList()
-      1 -> listOf(appointmentService.createAppointment(appointmentsToCreate.single(), appointmentEventTrigger))
-      else -> appointmentService.createAppointmentsForProject(
-        CreateAppointmentsDto(creditTimeDetails.projectCode, appointmentsToCreate),
+    val appointmentResolutions = eteMapper.splitCreditTimeResolution(courseCompletionResolution)
+    // when updating, the existing appointment takes the first share
+    val appointmentsToCreate = if (existingAppointment == null) appointmentResolutions else appointmentResolutions.drop(1)
+    val createdAppointments = if (appointmentsToCreate.isEmpty()) {
+      emptyList()
+    } else {
+      appointmentService.createAppointmentsForProject(
+        CreateAppointmentsDto(
+          projectCode = creditTimeDetails.projectCode,
+          appointments = appointmentsToCreate.map { eteMapper.toCreateAppointmentDto(it, courseCompletionEvent) },
+        ),
         appointmentEventTrigger,
       )
     }
@@ -267,7 +269,7 @@ class EteService(
       appointmentService.updateAppointment(
         existingAppointment = it,
         update = eteMapper.toUpdateAppointmentDto(
-          courseCompletionResolution = primaryResolution,
+          courseCompletionResolution = appointmentResolutions.first(),
           courseCompletionEvent = courseCompletionEvent,
           existingAppointment = it,
         ),
