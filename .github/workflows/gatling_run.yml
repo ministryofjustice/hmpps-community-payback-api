@@ -18,10 +18,15 @@ on:
         type: choice
         options:
           - ""
-          - uk.gov.justice.digital.hmpps.communitypayback.stories.ui.E2E
-          - uk.gov.justice.digital.hmpps.communitypayback.simulations.api.HealthSimulation
-          - uk.gov.justice.digital.hmpps.communitypayback.simulations.api.admin.ProviderSimulation
-          - uk.gov.justice.digital.hmpps.communitypayback.simulations.api.common.ReferenceSimulation
+          - uk.gov.justice.digital.hmpps.communitypayback.simulations.CommunityPaybackUserJourneysSimulation
+          - uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.CaseAdminGroupSessionsJourneySimulation
+          - uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.CaseAdminBulkUpdateGroupSessionJourneySimulation
+          - uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.CaseAdminIndividualPlacementJourneySimulation
+          - uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.CaseAdminCreateAppointmentJourneySimulation
+          - uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.CaseAdminAppointmentFilesJourneySimulation
+          - uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.CaseAdminAdjustHoursJourneySimulation
+          - uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.CaseAdminOnlineLearningJourneySimulation
+          - uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.SupervisorGroupSessionJourneySimulation
       nothingFor:
         description: "How long to wait before starting the onslaught"
         required: false
