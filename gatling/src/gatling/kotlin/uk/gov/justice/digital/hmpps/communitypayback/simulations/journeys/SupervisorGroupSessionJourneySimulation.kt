@@ -1,25 +1,19 @@
 package uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import io.gatling.javaapi.core.ChainBuilder
 import io.gatling.javaapi.core.CoreDsl
 import io.gatling.javaapi.http.HttpDsl
 import uk.gov.justice.digital.hmpps.communitypayback.BaseSimulationBackEndApi
 import uk.gov.justice.digital.hmpps.communitypayback.config.ScenarioConfig
-import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentBehaviourDto
-import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
-import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentWorkQualityDto
-import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AttendanceDataDto
-import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentDto
-import java.util.UUID
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.toJavaDuration
+import uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.JourneySupport.longPause
+import uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.JourneySupport.shortPause
 
 /**
- * Supervisor - Update Outcome Journey
- * Simulates a supervisor updating appointment outcomes for a session
+ * Supervisor - Group Session Journey
+ *
+ * Mirrors the supervisor UI E2E tests `record_appointment_as_arrived_and_able_to_work.spec.ts`
+ * and `record_an_absence.spec.ts` (both use the same endpoints): search sessions for a team and
+ * date, open a session, open an appointment, step through the outcome form and save it.
  */
 class SupervisorGroupSessionJourneySimulation : BaseSimulationBackEndApi(isSupervisor = true) {
 
@@ -41,79 +35,103 @@ class SupervisorGroupSessionJourneySimulation : BaseSimulationBackEndApi(isSuper
 
   companion object {
     private val sc = ScenarioConfig.fromEnv()
-    private val objectMapper = ObjectMapper()
-      .registerKotlinModule()
-      .registerModule(JavaTimeModule())
+    private const val FORM_TYPE = "APPOINTMENT_UPDATE_SUPERVISOR"
+
+    private fun getSession(): ChainBuilder = CoreDsl.exec(
+      HttpDsl.http("GET Project Session for Supervisor")
+        .get("/supervisor/projects/#{projectCode}/sessions/#{sessionDate}")
+        .check(HttpDsl.status().`is`(200)),
+    )
+
+    private fun getAppointment(): ChainBuilder = CoreDsl.exec(
+      HttpDsl.http("GET Appointment Details for Supervisor")
+        .get("/supervisor/projects/#{projectCode}/appointments/#{appointmentId}")
+        .check(HttpDsl.status().`is`(200)),
+    )
 
     fun buildScenario(): ChainBuilder = CoreDsl.feed(CoreDsl.csv("data/supervisor-group-sessions-data.csv").circular())
-      .exec { session ->
-        session.set("formId", UUID.randomUUID().toString())
-      }
+      .exec(JourneySupport.startJourney())
+      // Home page: region and team dropdowns
       .exec(
-        HttpDsl.http("GET Supervisors")
-          .get("/supervisor/supervisors?username=${sc.supervisorUsername}")
-          .check(HttpDsl.status().`in`(200)),
+        HttpDsl.http("GET Providers for Supervisor")
+          .get("/common/providers?username=${sc.supervisorUsername}")
+          .check(HttpDsl.status().`is`(200)),
       )
-      .pause(1.seconds.toJavaDuration())
       .exec(
-        HttpDsl.http("GET Future Sessions for Supervisor")
-          .get("/supervisor/providers/#{providerCode}/teams/#{teamCode}/sessions/future")
-          .check(HttpDsl.status().`in`(200)),
+        HttpDsl.http("GET Teams for Supervisor")
+          .get("/common/providers/#{providerCode}/teams")
+          .check(HttpDsl.status().`is`(200)),
       )
-      .pause(1.seconds.toJavaDuration())
+      .pause(shortPause)
+      // Search for sessions (re-renders the dropdowns too)
       .exec(
-        HttpDsl.http("GET Project Session for Supervisor")
-          .get("/supervisor/projects/#{projectCode}/sessions/#{sessionDate}")
-          .check(HttpDsl.status().`in`(200)),
+        HttpDsl.http("GET Providers for Supervisor")
+          .get("/common/providers?username=${sc.supervisorUsername}")
+          .check(HttpDsl.status().`is`(200)),
       )
-      .pause(2.seconds.toJavaDuration())
       .exec(
-        HttpDsl.http("GET Appointment Details")
+        HttpDsl.http("GET Teams for Supervisor")
+          .get("/common/providers/#{providerCode}/teams")
+          .check(HttpDsl.status().`is`(200)),
+      )
+      .exec(
+        HttpDsl.http("GET Team Sessions for Supervisor")
+          .get("/common/teams/#{teamCode}/sessions?startDate=#{sessionDate}&endDate=#{sessionDate}&page=0")
+          .check(HttpDsl.status().`is`(200)),
+      )
+      .pause(shortPause)
+      // Session page
+      .exec(getSession())
+      .pause(longPause)
+      // Appointment page
+      .exec(
+        HttpDsl.http("GET Appointment Details for Supervisor")
           .get("/supervisor/projects/#{projectCode}/appointments/#{appointmentId}")
-          .check(HttpDsl.status().`in`(200))
-          .check(CoreDsl.bodyString().saveAs("appointmentJson")),
+          .check(HttpDsl.status().`is`(200))
+          .check(CoreDsl.bodyString().saveAs("appointmentJson"))
+          .check(CoreDsl.jsonPath("$.offender.crn").saveAs("crn")),
       )
-      .pause(2.seconds.toJavaDuration())
       .exitHereIfFailed()
-      .exec { session ->
-        val appointmentJson = session.getString("appointmentJson")
-        val appointment = objectMapper.readValue(appointmentJson, AppointmentDto::class.java)
-        val updateAppointmentDto = UpdateAppointmentDto(
-          deliusId = appointment.id,
-          startTime = appointment.startTime,
-          endTime = appointment.endTime,
-          deliusVersionToUpdate = appointment.version,
-          date = appointment.date,
-          supervisorOfficerCode = appointment.supervisorOfficerCode,
-          sensitive = appointment.sensitive,
-          alertActive = appointment.alertActive,
-          attendanceData = AttendanceDataDto(
-            hiVisWorn = true,
-            workedIntensively = true,
-            workQuality = AppointmentWorkQualityDto.entries.toTypedArray().random(),
-            behaviour = AppointmentBehaviourDto.entries.toTypedArray().random(),
-          ),
-          contactOutcomeCode = appointment.contactOutcomeCode,
-        )
-        session.set("updateAppointmentJson", objectMapper.writeValueAsString(updateAppointmentDto))
-      }
-      .pause(1.seconds.toJavaDuration())
-      .exec(
-        HttpDsl.http("PUT Form")
-          .put("/common/forms/APPOINTMENT_UPDATE_SUPERVISOR/#{formId}")
-          .asJson()
-          .body(CoreDsl.StringBody("#{updateAppointmentJson}"))
-          .check(HttpDsl.status().`in`(200)),
-      )
-      .pause(1.seconds.toJavaDuration())
-      .exitHereIfFailed()
+      .exec(JourneySupport.getOffenderSummary())
       .exec(
         HttpDsl.http("GET Contact Outcomes")
           .get("/common/references/contact-outcomes")
-          .check(HttpDsl.status().`in`(200)),
+          .check(HttpDsl.status().`is`(200)),
       )
-      .exitHereIfFailed()
-      .pause(1.seconds.toJavaDuration())
+      .pause(longPause)
+      .exec { session ->
+        session.set("updateAppointmentJson", JourneySupport.updateAppointmentJson(session.getString("appointmentJson")!!))
+      }
+      // Attendance outcome page
+      .exec(getAppointment())
+      .exec(
+        HttpDsl.http("GET Contact Outcomes")
+          .get("/common/references/contact-outcomes")
+          .check(HttpDsl.status().`is`(200)),
+      )
+      .exec(JourneySupport.putForm(FORM_TYPE, "#{updateAppointmentJson}"))
+      .pause(shortPause)
+      // Start time, end time, compliance and notes pages each read and save the form
+      .repeat(4).on(
+        getAppointment()
+          .exec(JourneySupport.getForm(FORM_TYPE))
+          .exec(JourneySupport.putForm(FORM_TYPE, "#{updateAppointmentJson}"))
+          .pause(shortPause),
+      )
+      // Review page
+      .exec(getAppointment())
+      .exec(JourneySupport.getForm(FORM_TYPE))
+      .exec(
+        HttpDsl.http("GET Contact Outcomes")
+          .get("/common/references/contact-outcomes")
+          .check(HttpDsl.status().`is`(200)),
+      )
+      .pause(shortPause)
+      .exec(
+        HttpDsl.http("GET Supervisor")
+          .get("/supervisor/supervisors?username=${sc.supervisorUsername}")
+          .check(HttpDsl.status().`is`(200)),
+      )
       .exec(
         HttpDsl.http("PUT Appointment for Supervisor")
           .put("/supervisor/projects/#{projectCode}/appointments/#{appointmentId}")
@@ -121,7 +139,9 @@ class SupervisorGroupSessionJourneySimulation : BaseSimulationBackEndApi(isSuper
           .body(CoreDsl.StringBody("#{updateAppointmentJson}"))
           .check(HttpDsl.status().`in`(200, 409)),
       )
-      .exitHereIfFailed()
-      .pause(1.seconds.toJavaDuration())
+      .pause(shortPause)
+      // Confirmation page, then back to the session
+      .exec(getAppointment())
+      .exec(getSession())
   }
 }

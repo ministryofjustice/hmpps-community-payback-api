@@ -1,25 +1,18 @@
 package uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import io.gatling.javaapi.core.ChainBuilder
 import io.gatling.javaapi.core.CoreDsl
 import io.gatling.javaapi.http.HttpDsl
 import uk.gov.justice.digital.hmpps.communitypayback.BaseSimulationBackEndApi
 import uk.gov.justice.digital.hmpps.communitypayback.config.ScenarioConfig
-import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentBehaviourDto
-import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
-import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentWorkQualityDto
-import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AttendanceDataDto
-import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentDto
-import java.util.UUID
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.toJavaDuration
+import uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.JourneySupport.longPause
+import uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.JourneySupport.shortPause
 
 /**
  * Case Admin - Individual Placement Journey
- * Simulates a case admin managing individual placement appointments
+ *
+ * Mirrors the UI E2E test `tests/individual-placements/update_individual_placement_appointment.spec.ts`:
+ * find individual placements for a team, open a project, open an appointment and record its outcome.
  */
 class CaseAdminIndividualPlacementJourneySimulation : BaseSimulationBackEndApi() {
 
@@ -36,82 +29,44 @@ class CaseAdminIndividualPlacementJourneySimulation : BaseSimulationBackEndApi()
         CoreDsl.rampUsers(sc.rampUsers).during(sc.rampUsersDuring),
         CoreDsl.constantUsersPerSec(sc.constantUsersPerSec).during(sc.constantUsersPerSecDuring),
       ),
-
     ).protocols(httpProtocol)
   }
 
   companion object {
-    private val sc = ScenarioConfig.fromEnv()
-    private val objectMapper = ObjectMapper()
-      .registerKotlinModule()
-      .registerModule(JavaTimeModule())
+    private const val FORM_TYPE = "APPOINTMENT_UPDATE_ADMIN"
 
     fun buildScenario(): ChainBuilder = CoreDsl.feed(CoreDsl.csv("data/individual-placements-data.csv").circular())
-      .exec { session ->
-        session.set("formId", UUID.randomUUID().toString())
-      }
-      .exec(
-        HttpDsl.http("GET Providers")
-          .get("/admin/providers?username=${sc.caseAdminUsername}")
-          .check(HttpDsl.status().`is`(200)),
-      )
-      .pause(1.seconds.toJavaDuration())
+      .exec(JourneySupport.startJourney())
+      // Find individual placements page
+      .exec(JourneySupport.getAdminProviders())
+      .exec(JourneySupport.getAdminTeams())
+      .pause(shortPause)
       .exec(
         HttpDsl.http("GET Individual Projects")
-          .get("/admin/providers/#{providerCode}/teams/#{teamCode}/projects?projectTypeGroup=INDIVIDUAL&overdueDays=45")
+          .get("/admin/providers/#{providerCode}/teams/#{teamCode}/projects?projectTypeGroup=INDIVIDUAL&overdueDays=45&page=0&size=10")
           .check(HttpDsl.status().`is`(200)),
       )
-      .pause(1.seconds.toJavaDuration())
-      .exec(
-        HttpDsl.http("GET Project Details")
-          .get("/admin/projects/#{projectCode}")
-          .check(HttpDsl.status().`is`(200)),
-      )
-      .pause(1.seconds.toJavaDuration())
+      .pause(shortPause)
+      // Project page
+      .exec(JourneySupport.getProject())
       .exec(
         HttpDsl.http("GET Appointments without an Outcome")
-          .get("/admin/appointments?projectCodes=#{projectCode}&outcomeCodes=NO_OUTCOME&toDate=2026-04-20&fromDate=2026-03-06")
+          .get("/admin/appointments?projectCodes=#{projectCode}&fromDate=#{overdueFromDate}&toDate=#{today}&outcomeCodes=NO_OUTCOME&page=0&size=10")
           .check(HttpDsl.status().`is`(200)),
       )
-      .pause(1.seconds.toJavaDuration())
-      .exec(
-        HttpDsl.http("GET Appointment Details")
-          .get("/admin/projects/#{projectCode}/appointments/#{appointmentId}")
-          .check(HttpDsl.status().`is`(200))
-          .check(CoreDsl.bodyString().saveAs("appointmentJson")),
-      )
-      .pause(1.seconds.toJavaDuration())
-      .exitHereIfFailed()
+      .pause(shortPause)
+      .exec(JourneySupport.viewAppointmentAsAdmin())
+      .pause(longPause)
       .exec { session ->
-        val appointmentJson = session.getString("appointmentJson")
-        val appointment = objectMapper.readValue(appointmentJson, AppointmentDto::class.java)
-        val updateAppointmentDto = UpdateAppointmentDto(
-          deliusId = appointment.id,
-          startTime = appointment.startTime,
-          endTime = appointment.endTime,
-          deliusVersionToUpdate = appointment.version,
-          date = appointment.date,
-          supervisorOfficerCode = appointment.supervisorOfficerCode,
-          sensitive = appointment.sensitive,
-          alertActive = appointment.alertActive,
-          attendanceData = AttendanceDataDto(
-            hiVisWorn = true,
-            workedIntensively = true,
-            workQuality = AppointmentWorkQualityDto.entries.toTypedArray().random(),
-            behaviour = AppointmentBehaviourDto.entries.toTypedArray().random(),
-          ),
-          contactOutcomeCode = appointment.contactOutcomeCode,
-        )
-        session.set("updateAppointmentJson", objectMapper.writeValueAsString(updateAppointmentDto))
+        session.set("updateAppointmentJson", JourneySupport.updateAppointmentJson(session.getString("appointmentJson")!!))
       }
-      .exec(
-        HttpDsl.http("PUT Form")
-          .put("/common/forms/APPOINTMENT_UPDATE_ADMIN/#{formId}")
-          .asJson()
-          .body(CoreDsl.StringBody("#{updateAppointmentJson}"))
-          .check(HttpDsl.status().`is`(200)),
-      )
-      .pause(1.seconds.toJavaDuration())
+      .exec(JourneySupport.getAdminContactOutcomes())
+      .exec(JourneySupport.putForm(FORM_TYPE, "#{updateAppointmentJson}"))
+      .pause(shortPause)
+      .exec(JourneySupport.getForm(FORM_TYPE))
+      .exec(JourneySupport.putForm(FORM_TYPE, "#{updateAppointmentJson}"))
+      .pause(shortPause)
+      .exec(JourneySupport.getForm(FORM_TYPE))
       .exec(
         HttpDsl.http("PUT Appointment")
           .put("/admin/projects/#{projectCode}/appointments/#{appointmentId}")
@@ -119,6 +74,8 @@ class CaseAdminIndividualPlacementJourneySimulation : BaseSimulationBackEndApi()
           .body(CoreDsl.StringBody("#{updateAppointmentJson}"))
           .check(HttpDsl.status().`in`(200, 409)),
       )
-      .pause(1.seconds.toJavaDuration())
+      .pause(shortPause)
+      // Redirected back to the project page
+      .exec(JourneySupport.getProject())
   }
 }
