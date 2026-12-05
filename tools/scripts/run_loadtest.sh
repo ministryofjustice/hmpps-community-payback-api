@@ -12,12 +12,12 @@ set -euo pipefail
 # Usage examples:
 #   ./run_gatling.sh --env dev \
 #     --nothing-for 5 \
-#     --at-once-users 20 \
-#     --ramp-users 50 \
-#     --ramp-users-during 60 \
-#     --constant-users-per-sec 20 \
-#     --constant-users-per-sec-during 30 \
-#     --simulation uk.gov.justice.digital.hmpps.communitypayback.simulations.api.HealthSimulation
+#     --at-once-users 1 \
+#     --ramp-users 180 \
+#     --ramp-users-during 90 \
+#     --constant-users-per-sec 2.0 \
+#     --constant-users-per-sec-during 200 \
+#     --simulation uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.CaseAdminGroupSessionsJourneySimulation
 #
 #   # If you prefer to pass clientId/clientSecret directly (skips kubectl/jq):
 #   ./run_gatling.sh --env dev --client-id xxx --client-secret yyy
@@ -30,13 +30,15 @@ set -euo pipefail
 # ------------------------------------------------------------------------------
 
 # ---------- defaults (you can override via flags) ----------
+# These match the April 2026 '600' run against dev. Delius can only take a limited load:
+# the old defaults (20 at once, then 20 users/sec) exhausted its database connections.
 ENV_NAME="dev"
 NOTHING_FOR="5"
-AT_ONCE_USERS="20"
-RAMP_USERS="50"
-RAMP_USERS_DURING="60"
-CONSTANT_USERS_PER_SEC="20"
-CONSTANT_USERS_PER_SEC_DURING="30"
+AT_ONCE_USERS="1"
+RAMP_USERS="180"
+RAMP_USERS_DURING="90"
+CONSTANT_USERS_PER_SEC="2.0"
+CONSTANT_USERS_PER_SEC_DURING="200"
 SIMULATION_FQN=""        # empty means "run all simulations"
 CLIENT_ID=""
 CLIENT_SECRET=""
@@ -52,11 +54,11 @@ Usage: run_gatling.sh [options]
 Options:
   --env <name>                          Environment name (e.g., dev, preprod, prod). Default: dev
   --nothing-for <seconds>               -PnothingFor (delay before starting). Default: 5
-  --at-once-users <n>                   -PatOnceUsers. Default: 20
-  --ramp-users <n>                      -PrampUsers. Default: 50
-  --ramp-users-during <seconds>         -PrampUsersDuring. Default: 60
-  --constant-users-per-sec <n>          -PconstantUsersPerSec. Default: 20
-  --constant-users-per-sec-during <s>   -PconstantUsersPerSecDuring. Default: 30
+  --at-once-users <n>                   -PatOnceUsers. Default: 1
+  --ramp-users <n>                      -PrampUsers. Default: 180
+  --ramp-users-during <seconds>         -PrampUsersDuring. Default: 90
+  --constant-users-per-sec <n>          -PconstantUsersPerSec. Default: 2.0
+  --constant-users-per-sec-during <s>   -PconstantUsersPerSecDuring. Default: 200
   --simulation <FQN>                    Fully-qualified simulation class; if omitted, all simulations run
   --client-id <id>                      Optional: override clientId (skip fetching from Kubernetes)
   --client-secret <secret>              Optional: override clientSecret (skip fetching from Kubernetes)

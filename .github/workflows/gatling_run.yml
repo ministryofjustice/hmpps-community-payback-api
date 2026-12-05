@@ -35,27 +35,27 @@ on:
       atOnceUsers:
         description: "Number of initial concurrent users"
         required: false
-        default: "10"
+        default: "1"
         type: string
       rampUsers:
         description: "How many users to increase to over time"
         required: false
-        default: "50"
+        default: "180"
         type: string
       rampUsersDuring:
         description: "Number of seconds over which to increase the user count"
         required: false
-        default: "30"
+        default: "90"
         type: string
       constantUsersPerSec:
-        description: "The number of concurrent users to keep active per second"
+        description: "The number of new users to start per second"
         required: false
-        default: "10.0"
+        default: "2.0"
         type: string
       constantUsersPerSecDuring:
         description: "The time period in seconds over which peak load should be applied"
         required: false
-        default: "60"
+        default: "200"
         type: string
 
 jobs:
@@ -107,11 +107,11 @@ jobs:
             export ENV_NAME="${{ github.event.inputs.envName }}"
 
             NOTHING_FOR="${NOTHING_FOR:-5}"
-            AT_ONCE_USERS="${AT_ONCE_USERS:-10}"
-            RAMP_USERS="${RAMP_USERS:-50}"
-            RAMP_USERS_DURING="${RAMP_USERS_DURING:-30}"
-            CONSTANT_USERS_PER_SEC="${CONSTANT_USERS_PER_SEC:-10.0}"
-            CONSTANT_USERS_PER_SEC_DURING="${CONSTANT_USERS_PER_SEC_DURING:-60}"
+            AT_ONCE_USERS="${AT_ONCE_USERS:-1}"
+            RAMP_USERS="${RAMP_USERS:-180}"
+            RAMP_USERS_DURING="${RAMP_USERS_DURING:-90}"
+            CONSTANT_USERS_PER_SEC="${CONSTANT_USERS_PER_SEC:-2.0}"
+            CONSTANT_USERS_PER_SEC_DURING="${CONSTANT_USERS_PER_SEC_DURING:-200}"
             ENV_NAME="${ENV_NAME:-dev}"
 
             set -eo pipefail
