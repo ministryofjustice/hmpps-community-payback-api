@@ -7,7 +7,7 @@ This is a subproject inside the Community Payback API. Attempts to fold this int
 This tool is designed to run in github CI via an [action](https://github.com/ministryofjustice/hmpps-community-payback-api/actions/workflows/gatling_run.yml). The action can be manually triggered via workflow dispatch. The following settings are available for the workflow:
 
  * Which API should this run against
- * Optional fully-qualified simulation class to run. Use a class name here, e.g. uk.gov.justice.digital.hmpps.communitypayback.simulations.api.HealthSimulation. If omitted, all simulations will be run.
+ * Optional fully-qualified simulation class to run. Use a class name here, e.g. uk.gov.justice.digital.hmpps.communitypayback.simulations.CommunityPaybackUserJourneysSimulation. If omitted, all simulations will be run.
  * How long to wait before starting the onslaught
  * Number of initial concurrent users
  * How many users to increase to over time
@@ -39,6 +39,27 @@ An example run command is:
 ```
 
 Run againast the dev environment, starting with 5 users, increasing by 20 users over 50 seconds, then maintaining 60 users for 20 seconds, with a 30 second ramp down.
+
+## User journeys
+
+Each journey in `simulations/journeys` replays the API calls the UIs make for one of their E2E tests.
+They exist to put load on each endpoint, not to cover every scenario: E2E tests that hit the same
+endpoints (for example 'attended' and 'not attended' outcomes) share one journey.
+`CommunityPaybackUserJourneysSimulation` runs them all together.
+
+| Journey | UI E2E tests | Endpoints it adds |
+|---|---|---|
+| CaseAdminGroupSessionsJourneySimulation | group-placements/update_appointment* | sessions search, session view, appointment update |
+| CaseAdminBulkUpdateGroupSessionJourneySimulation | group-placements/bulk_update_* | team supervisors, team projects, `PUT .../appointments/bulk` |
+| CaseAdminIndividualPlacementJourneySimulation | individual-placements/update_individual_placement_appointment | individual projects, appointment update |
+| CaseAdminCreateAppointmentJourneySimulation | people/create_appointment, people/create_other_ete_appointment, */create_appointment | person appointments, `POST /admin/appointments` |
+| CaseAdminAppointmentFilesJourneySimulation | appointment-files/manage_appointment_files | document upload, list, download, delete |
+| CaseAdminAdjustHoursJourneySimulation | people/add_adjustment | adjustments list, `POST .../adjustments` |
+| CaseAdminOnlineLearningJourneySimulation | ete/course_completion_* | course completions, recommended selection, history, resolution |
+| SupervisorGroupSessionJourneySimulation | supervisors UI record_* | common providers/teams/sessions, supervisor session and appointment update |
+
+Journeys that write data: create appointment books a future appointment with no outcome, adjust hours
+adds a 1 minute adjustment, and appointment files deletes the file it uploads.
 
 ## Recreate an E2E test
 
