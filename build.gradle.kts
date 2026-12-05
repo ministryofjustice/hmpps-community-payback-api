@@ -85,6 +85,11 @@ configurations.matching { it.name == "detekt" }.all {
 }
 
 tasks {
+  // Gatling depends on the API DTOs through the plain project JAR.
+  named<Jar>("jar") {
+    enabled = true
+  }
+
   withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile> {
     compilerOptions.jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_25
   }
