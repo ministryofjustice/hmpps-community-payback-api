@@ -46,11 +46,11 @@ tasks.register<Exec>("gatlingRunCi") {
   val apiUrl = "https://community-payback-api-$envName.hmpps.service.justice.gov.uk"
 
   environment("NOTHING_FOR", nothingFor ?: "5")
-  environment("AT_ONCE_USERS", atOnceUsers ?: "10")
-  environment("RAMP_USERS", rampUsers ?: "50")
-  environment("RAMP_USERS_DURING", rampUsersDuring ?: "30")
-  environment("CONSTANT_USERS_PER_SEC", constantUsersPerSec ?: "10.0")
-  environment("CONSTANT_USERS_PER_SEC_DURING", constantUsersPerSecDuring ?: "60")
+  environment("AT_ONCE_USERS", atOnceUsers ?: "1")
+  environment("RAMP_USERS", rampUsers ?: "180")
+  environment("RAMP_USERS_DURING", rampUsersDuring ?: "90")
+  environment("CONSTANT_USERS_PER_SEC", constantUsersPerSec ?: "2.0")
+  environment("CONSTANT_USERS_PER_SEC_DURING", constantUsersPerSecDuring ?: "200")
 
   environment("API_URL", apiUrl)
   environment("CLIENT_ID", clientId ?: "")

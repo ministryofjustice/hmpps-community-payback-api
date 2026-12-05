@@ -32,13 +32,16 @@ An example run command is:
     --env dev \
     --nothing-for 5 \
     --at-once-users 1 \
-    --ramp-users 0 \
-    --ramp-users-during 0 \
-    --constant-users-per-sec 0 \
-    --constant-users-per-sec-during 0
+    --ramp-users 180 \
+    --ramp-users-during 90 \
+    --constant-users-per-sec 2.0 \
+    --constant-users-per-sec-during 200
 ```
 
-Run againast the dev environment, starting with 5 users, increasing by 20 users over 50 seconds, then maintaining 60 users for 20 seconds, with a 30 second ramp down.
+These are the defaults, run against dev: 600 users over about 5 minutes
+(1 at once, a 90 second ramp up to 2 new users a second, then 2 new users a second for 200 seconds).
+Delius in dev can only take a limited load: the old defaults (20 at once, then 20 new users a second)
+exhausted its database connections, so raise these with care.
 
 ## User journeys
 
