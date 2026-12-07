@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.badRequest
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResultItem
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.orThrow
 import uk.gov.justice.digital.hmpps.communitypaybackapi.config.CourseCompletionVisibilityConfig
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionCreditTimeDetailsDto
@@ -294,7 +295,7 @@ class EteService(
           appointments = appointmentsToCreate,
         ),
         appointmentEventTrigger,
-      )
+      ).orThrow().value!!
     }
 
     existingAppointment?.let {

@@ -9,6 +9,10 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.client.CommunityPaybackA
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDCreateAppointments
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDCreatedAppointment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.IdGenerator
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Validated
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.map
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.merge
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.validate
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreatedAppointmentDto
@@ -39,19 +43,19 @@ class AppointmentCreationService(
   fun createAppointment(
     appointment: CreateAppointmentDto,
     trigger: AppointmentEventTrigger,
-  ): CreatedAppointmentDto = createAppointmentsForProject(
+  ): Validated<CreatedAppointmentDto> = createAppointmentsForProject(
     CreateAppointmentsDto(
       projectCode = appointment.projectCode,
       appointments = listOf(appointment),
     ),
     trigger,
-  ).single()
+  ).map { it!!.single() }
 
   @Transactional
   fun createAppointmentsForProject(
     createAppointmentsDto: CreateAppointmentsDto,
     trigger: AppointmentEventTrigger,
-  ): List<CreatedAppointmentDto> {
+  ): Validated<List<CreatedAppointmentDto>> {
     val projectCode = createAppointmentsDto.projectCode
     val appointments = createAppointmentsDto.appointments
 
@@ -60,54 +64,51 @@ class AppointmentCreationService(
 
     val appointmentIds = appointments.map { appointmentIdGenerator.generateId(it) }
     val appointmentsToCreate = appointments.zip(appointmentIds).map { (appointment, id) ->
-      AppointmentToCreate(
-        id = id,
-        validatedAppointment = getValidatedCreate(appointment),
+      getValidatedCreate(id, appointment)
+    }.merge().map { appointments ->
+      val project = requireNotNull(projectService.getProject(createAppointmentsDto.projectCode)) { "A valid project must be used" }
+      val projectType = requireNotNull(projectService.getProjectTypeForCode(project.projectType.code)) { "A valid project type must be used" }
+
+      appointmentIds.forEach { appointmentId -> deleteOrphanedAppointmentIfExists(appointmentId) }
+
+      val creationResponse = communityPaybackAndDeliusClient.createAppointments(
+        projectCode = projectCode,
+        appointments = NDCreateAppointments(appointments!!.map { it.appointment.toNDCreateAppointment(it.id, it.ctx.contactOutcome.value?.code, it.ctx.timeToCredit) }),
       )
-    }
 
-    val project = projectService.getProject(createAppointmentsDto.projectCode)
-    require(project != null) { "A valid project must be used" }
-    val projectType = projectService.getProjectTypeForCode(project.projectType.code)
-    require(projectType != null) { "A valid project type must be used" }
+      val appointmentEntities = appointmentEntityRepository.saveAll(
+        appointments.map {
+          val name = offenderService.getNameIgnoringLimitedStatus(it.appointment.crn)
 
-    appointmentIds.forEach { deleteOrphanedAppointmentIfExists(it) }
+          it.appointment.toAppointmentEntity(
+            id = it.id,
+            deliusAppointmentId = creationResponse.findDeliusId(communityPaybackId = it.id),
+            providerCode = it.ctx.project!!.providerCode,
+            firstName = name?.forename,
+            lastName = name?.surname,
+            projectType = projectType,
+          )
+        },
+      )
 
-    val creationResponse = communityPaybackAndDeliusClient.createAppointments(
-      projectCode = projectCode,
-      appointments = NDCreateAppointments(appointmentsToCreate.map { it.validatedAppointment.toNDCreateAppointment(it.id) }),
-    )
-
-    val appointmentEntities = appointmentEntityRepository.saveAll(
-      appointmentsToCreate.map {
-        val name = offenderService.getNameIgnoringLimitedStatus(it.validatedAppointment.dto.crn)
-
-        it.validatedAppointment.dto.toAppointmentEntity(
-          id = it.id,
-          deliusAppointmentId = creationResponse.findDeliusId(communityPaybackId = it.id),
-          providerCode = it.validatedAppointment.project.providerCode,
-          firstName = name?.forename,
-          lastName = name?.surname,
-          projectType = projectType,
+      appointments.forEach { appointmentToCreate ->
+        springEventPublisher.publishEvent(
+          CommunityPaybackSpringEvent.AppointmentCreatedEvent(
+            createDto = appointmentToCreate.appointment,
+            project = appointmentToCreate.ctx.project!!,
+            pickUpLocation = appointmentToCreate.ctx.pickUpLocation.value,
+            contactOutcome = appointmentToCreate.ctx.contactOutcome.value,
+            minutesToCredit = appointmentToCreate.ctx.timeToCredit,
+            appointmentEntity = appointmentEntities.first { it.id == appointmentToCreate.id },
+            trigger = trigger,
+          ),
         )
-      },
-    )
+      }
 
-    appointmentsToCreate.forEach { appointmentToCreate ->
-      springEventPublisher.publishEvent(
-        CommunityPaybackSpringEvent.AppointmentCreatedEvent(
-          createDto = appointmentToCreate.validatedAppointment.dto,
-          project = appointmentToCreate.validatedAppointment.project,
-          pickUpLocation = appointmentToCreate.validatedAppointment.pickUpLocation,
-          contactOutcome = appointmentToCreate.validatedAppointment.contactOutcome,
-          minutesToCredit = appointmentToCreate.validatedAppointment.minutesToCredit,
-          appointmentEntity = appointmentEntities.first { it.id == appointmentToCreate.id },
-          trigger = trigger,
-        ),
-      )
+      creationResponse.map { it.toDto() }
     }
 
-    return creationResponse.map { it.toDto() }
+    return appointmentsToCreate
   }
 
   /**
@@ -145,27 +146,16 @@ class AppointmentCreationService(
     }
   }
 
-  fun getValidatedCreate(createAppointment: CreateAppointmentDto): ValidatedAppointment<CreateAppointmentDto> {
+  private fun getValidatedCreate(id: UUID, createAppointment: CreateAppointmentDto): Validated<AppointmentToCreate> {
     val ctx = AppointmentValidationService.AppointmentValidationContext.Create()
 
-    val validationResult = createAppointmentValidationService.validate(createAppointment, ctx)
-
-    if (validationResult.hasErrors) {
-      throw validationErrorForAppointmentUpdateCreate(validationResult.errors[0])
-    }
-
-    return ValidatedAppointment(
-      dto = createAppointment,
-      minutesToCredit = ctx.timeToCredit,
-      contactOutcome = ctx.contactOutcome.value,
-      pickUpLocation = ctx.pickUpLocation.value,
-      project = ctx.project!!,
-    )
+    return createAppointment.validate(createAppointmentValidationService, ctx).map { AppointmentToCreate(id, it!!, ctx) }
   }
 
   data class AppointmentToCreate(
     val id: UUID,
-    val validatedAppointment: ValidatedAppointment<CreateAppointmentDto>,
+    val appointment: CreateAppointmentDto,
+    val ctx: AppointmentValidationService.AppointmentValidationContext.Create,
   )
 
   private fun List<NDCreatedAppointment>.findDeliusId(communityPaybackId: UUID) = first { it.reference == communityPaybackId }.id

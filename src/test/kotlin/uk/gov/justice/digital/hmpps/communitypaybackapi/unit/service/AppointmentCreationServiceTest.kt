@@ -13,6 +13,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.springframework.web.reactive.function.client.WebClientResponseException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.CommunityPaybackAndDeliusClient
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDCreatedAppointment
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Validated
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResult
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentsDto
@@ -157,7 +158,8 @@ class AppointmentCreationServiceTest {
         trigger = TRIGGER,
       )
 
-      assertThat(result).containsExactlyInAnyOrder(
+      assertThat(result).isInstanceOf(Validated.Passed::class.java)
+      assertThat(result.value).containsExactlyInAnyOrder(
         CreatedAppointmentDto(appointment1Id, ND_APPT1_ID),
         CreatedAppointmentDto(appointment2Id, ND_APPT2_ID),
       )

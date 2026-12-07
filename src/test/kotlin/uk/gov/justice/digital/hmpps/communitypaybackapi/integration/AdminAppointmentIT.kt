@@ -25,6 +25,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDProjectAndLocat
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDProjectType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDUpwDetails
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.PageResponse
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ApiResponseIssue
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ErrorResponse
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentSummaryDto
@@ -324,7 +325,7 @@ class AdminAppointmentIT : IntegrationTestBase() {
         .isBadRequest()
         .bodyAsObject<ErrorResponse>()
 
-      assertThat(response.userMessage).isEqualTo("Validation failure: Project not found for ID 'PC01'")
+      assertThat(response.errors).contains(ApiResponseIssue("$.projectCode", "UNKNOWN_PROJECT_CODE", mapOf("code" to "PC01")))
     }
 
     @Test
