@@ -10,12 +10,13 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.valid
-import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.validCreateAppointment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.validUpdateAppointment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdditionalInformationType
@@ -140,7 +141,11 @@ class AppointmentEventServiceTest {
       val createDetails = AppointmentCreatedEvent(
         appointmentEntity = AppointmentEntity.valid(),
         trigger = AppointmentEventTrigger.valid(),
-        createDto = ValidatedAppointment.validCreateAppointment(),
+        createDto = CreateAppointmentDto.valid(),
+        project = ProjectDto.valid(),
+        pickUpLocation = null,
+        contactOutcome = null,
+        minutesToCredit = null,
       )
 
       val createEvent = AppointmentEventEntity.valid().copy(

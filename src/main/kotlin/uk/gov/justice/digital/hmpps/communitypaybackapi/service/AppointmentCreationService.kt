@@ -96,7 +96,11 @@ class AppointmentCreationService(
     appointmentsToCreate.forEach { appointmentToCreate ->
       springEventPublisher.publishEvent(
         CommunityPaybackSpringEvent.AppointmentCreatedEvent(
-          createDto = appointmentToCreate.validatedAppointment,
+          createDto = appointmentToCreate.validatedAppointment.dto,
+          project = appointmentToCreate.validatedAppointment.project,
+          pickUpLocation = appointmentToCreate.validatedAppointment.pickUpLocation,
+          contactOutcome = appointmentToCreate.validatedAppointment.contactOutcome,
+          minutesToCredit = appointmentToCreate.validatedAppointment.minutesToCredit,
           appointmentEntity = appointmentEntities.first { it.id == appointmentToCreate.id },
           trigger = trigger,
         ),

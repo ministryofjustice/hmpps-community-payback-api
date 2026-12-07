@@ -28,7 +28,6 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.Behaviour
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.WorkQuality
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.valid
-import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.validCreateAppointment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.validUpdateAppointment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentEventEntityFactory
@@ -102,36 +101,34 @@ class AppointmentEventEntityFactoryTest {
             triggerType = AppointmentEventTriggerType.SCHEDULING,
             triggeredBy = TRIGGERED_BY,
           ),
-          createDto = ValidatedAppointment.validCreateAppointment().copy(
-            dto = CreateAppointmentDto(
-              crn = "X12345",
-              deliusEventNumber = 48,
-              allocationId = 22,
-              projectCode = PROJECT_CODE,
-              date = LocalDate.of(2014, 6, 7),
-              startTime = LocalTime.of(10, 1),
-              endTime = LocalTime.of(16, 3),
-              pickUpLocationCode = "PICKUPLOC1",
-              pickUpTime = LocalTime.of(20, 5),
-              contactOutcomeCode = CONTACT_OUTCOME_CODE,
-              supervisorOfficerCode = "N45",
-              notes = "some notes",
-              attendanceData = AttendanceDataDto(
-                hiVisWorn = false,
-                workedIntensively = true,
-                penaltyMinutes = 300,
-                penaltyTime = HourMinuteDuration(Duration.ofMinutes(400)),
-                workQuality = AppointmentWorkQualityDto.SATISFACTORY,
-                behaviour = AppointmentBehaviourDto.UNSATISFACTORY,
-              ),
-              alertActive = false,
-              sensitive = true,
+          createDto = CreateAppointmentDto(
+            crn = "X12345",
+            deliusEventNumber = 48,
+            allocationId = 22,
+            projectCode = PROJECT_CODE,
+            date = LocalDate.of(2014, 6, 7),
+            startTime = LocalTime.of(10, 1),
+            endTime = LocalTime.of(16, 3),
+            pickUpLocationCode = "PICKUPLOC1",
+            pickUpTime = LocalTime.of(20, 5),
+            contactOutcomeCode = CONTACT_OUTCOME_CODE,
+            supervisorOfficerCode = "N45",
+            notes = "some notes",
+            attendanceData = AttendanceDataDto(
+              hiVisWorn = false,
+              workedIntensively = true,
+              penaltyMinutes = 300,
+              penaltyTime = HourMinuteDuration(Duration.ofMinutes(400)),
+              workQuality = AppointmentWorkQualityDto.SATISFACTORY,
+              behaviour = AppointmentBehaviourDto.UNSATISFACTORY,
             ),
-            minutesToCredit = Duration.ofMinutes(66),
-            project = PROJECT,
-            contactOutcome = contactOutcomeEntity,
-            pickUpLocation = pickUpLocationDto,
+            alertActive = false,
+            sensitive = true,
           ),
+          minutesToCredit = Duration.ofMinutes(66),
+          project = PROJECT,
+          contactOutcome = contactOutcomeEntity,
+          pickUpLocation = pickUpLocationDto,
         ),
       )
 
@@ -173,29 +170,27 @@ class AppointmentEventEntityFactoryTest {
             triggerType = AppointmentEventTriggerType.SCHEDULING,
             triggeredBy = TRIGGERED_BY,
           ),
-          createDto = ValidatedAppointment.validCreateAppointment().copy(
-            dto = CreateAppointmentDto(
-              crn = "X12345",
-              deliusEventNumber = 48,
-              allocationId = null,
-              projectCode = PROJECT_CODE,
-              date = LocalDate.of(2014, 6, 7),
-              startTime = LocalTime.of(10, 1),
-              endTime = LocalTime.of(16, 3),
-              pickUpLocationCode = null,
-              pickUpTime = null,
-              contactOutcomeCode = null,
-              supervisorOfficerCode = null,
-              notes = null,
-              attendanceData = null,
-              alertActive = null,
-              sensitive = null,
-            ),
-            minutesToCredit = null,
-            project = PROJECT,
-            contactOutcome = null,
-            pickUpLocation = null,
+          createDto = CreateAppointmentDto(
+            crn = "X12345",
+            deliusEventNumber = 48,
+            allocationId = null,
+            projectCode = PROJECT_CODE,
+            date = LocalDate.of(2014, 6, 7),
+            startTime = LocalTime.of(10, 1),
+            endTime = LocalTime.of(16, 3),
+            pickUpLocationCode = null,
+            pickUpTime = null,
+            contactOutcomeCode = null,
+            supervisorOfficerCode = null,
+            notes = null,
+            attendanceData = null,
+            alertActive = null,
+            sensitive = null,
           ),
+          minutesToCredit = null,
+          project = PROJECT,
+          contactOutcome = null,
+          pickUpLocation = null,
         ),
       )
 
@@ -237,15 +232,17 @@ class AppointmentEventEntityFactoryTest {
             triggerType = AppointmentEventTriggerType.SCHEDULING,
             triggeredBy = TRIGGERED_BY,
           ),
-          createDto = ValidatedAppointment.validCreateAppointment().copy(
-            dto = CreateAppointmentDto.valid().copy(
-              contactOutcomeCode = null,
-              attendanceData = AttendanceDataDto.valid().copy(
-                penaltyMinutes = 150,
-                penaltyTime = HourMinuteDuration(Duration.ofMinutes(300)),
-              ),
+          createDto = CreateAppointmentDto.valid().copy(
+            contactOutcomeCode = null,
+            attendanceData = AttendanceDataDto.valid().copy(
+              penaltyMinutes = 150,
+              penaltyTime = HourMinuteDuration(Duration.ofMinutes(300)),
             ),
           ),
+          minutesToCredit = null,
+          project = PROJECT,
+          contactOutcome = null,
+          pickUpLocation = null,
         ),
       )
 

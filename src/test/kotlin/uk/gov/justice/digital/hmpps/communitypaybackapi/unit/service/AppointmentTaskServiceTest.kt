@@ -19,6 +19,7 @@ import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.repository.findByIdOrNull
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentTaskSummaryDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectTypeDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectTypeGroupDto
@@ -31,7 +32,6 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentTaskSt
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentTaskType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.valid
-import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.validCreateAppointment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.validUpdateAppointment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.validPending
@@ -103,9 +103,8 @@ class AppointmentTaskServiceTest {
     @Test
     fun `no outcome, do nothing`() {
       val event = AppointmentCreatedEvent.valid().copy(
-        createDto = ValidatedAppointment.validCreateAppointment().copy(
-          contactOutcome = null,
-        ),
+        createDto = CreateAppointmentDto.valid(),
+        contactOutcome = null,
       )
 
       service.createTravelTimeTaskOnAppointmentCreation(event)
@@ -116,9 +115,8 @@ class AppointmentTaskServiceTest {
     @Test
     fun `outcome not attended, do nothing`() {
       val event = AppointmentCreatedEvent.valid().copy(
-        createDto = ValidatedAppointment.validCreateAppointment().copy(
-          contactOutcome = ContactOutcomeEntity.valid().copy(attended = false),
-        ),
+        createDto = CreateAppointmentDto.valid(),
+        contactOutcome = ContactOutcomeEntity.valid().copy(attended = false),
       )
 
       service.createTravelTimeTaskOnAppointmentCreation(event)
@@ -132,10 +130,9 @@ class AppointmentTaskServiceTest {
       projectTypeGroup: ProjectTypeGroupDto,
     ) {
       val event = AppointmentCreatedEvent.valid().copy(
-        createDto = ValidatedAppointment.validCreateAppointment().copy(
-          contactOutcome = ContactOutcomeEntity.valid().copy(attended = true),
-          project = ProjectDto.valid().copy(projectType = ProjectTypeDto.valid().copy(group = projectTypeGroup)),
-        ),
+        createDto = CreateAppointmentDto.valid(),
+        contactOutcome = ContactOutcomeEntity.valid().copy(attended = true),
+        project = ProjectDto.valid().copy(projectType = ProjectTypeDto.valid().copy(group = projectTypeGroup)),
       )
 
       service.createTravelTimeTaskOnAppointmentCreation(event)
@@ -148,10 +145,9 @@ class AppointmentTaskServiceTest {
       setupService(enableTravelTimeTasks = false)
 
       val event = AppointmentCreatedEvent.valid().copy(
-        createDto = ValidatedAppointment.validCreateAppointment().copy(
-          contactOutcome = ContactOutcomeEntity.valid().copy(attended = true),
-          project = ProjectDto.valid().copy(projectType = ProjectTypeDto.valid().copy(group = ProjectTypeGroupDto.GROUP)),
-        ),
+        createDto = CreateAppointmentDto.valid(),
+        contactOutcome = ContactOutcomeEntity.valid().copy(attended = true),
+        project = ProjectDto.valid().copy(projectType = ProjectTypeDto.valid().copy(group = ProjectTypeGroupDto.GROUP)),
       )
 
       every { appointmentTaskEntityRepository.save(any()) } returnsArgument 0
@@ -167,10 +163,9 @@ class AppointmentTaskServiceTest {
       projectTypeGroup: ProjectTypeGroupDto,
     ) {
       val event = AppointmentCreatedEvent.valid().copy(
-        createDto = ValidatedAppointment.validCreateAppointment().copy(
-          contactOutcome = ContactOutcomeEntity.valid().copy(attended = true),
-          project = ProjectDto.valid().copy(projectType = ProjectTypeDto.valid().copy(group = projectTypeGroup)),
-        ),
+        createDto = CreateAppointmentDto.valid(),
+        contactOutcome = ContactOutcomeEntity.valid().copy(attended = true),
+        project = ProjectDto.valid().copy(projectType = ProjectTypeDto.valid().copy(group = projectTypeGroup)),
       )
 
       val taskSlot = slot<AppointmentTaskEntity>()

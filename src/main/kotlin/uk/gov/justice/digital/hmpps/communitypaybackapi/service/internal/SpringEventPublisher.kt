@@ -5,15 +5,19 @@ import org.springframework.stereotype.Service
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionTypeDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.PickUpLocationDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentEventEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentTaskStatus
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentTaskType
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentEventTrigger
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentEventTrigger
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ValidatedAppointment
+import java.time.Duration
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -34,7 +38,11 @@ sealed interface CommunityPaybackSpringEvent {
   sealed interface DoesNotSupportRollbackEvent : CommunityPaybackSpringEvent
 
   data class AppointmentCreatedEvent(
-    val createDto: ValidatedAppointment<CreateAppointmentDto>,
+    val createDto: CreateAppointmentDto,
+    val project: ProjectDto,
+    val pickUpLocation: PickUpLocationDto?,
+    val contactOutcome: ContactOutcomeEntity?,
+    val minutesToCredit: Duration?,
     val appointmentEntity: AppointmentEntity,
     val trigger: AppointmentEventTrigger,
   ) : CommunityPaybackSpringEvent {
