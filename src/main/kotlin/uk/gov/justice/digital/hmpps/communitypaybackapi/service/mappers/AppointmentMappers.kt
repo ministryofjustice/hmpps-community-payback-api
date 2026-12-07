@@ -37,6 +37,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EnforcementAction
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ProjectTypeEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.WorkQuality
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ValidatedAppointment
+import java.time.Duration
 import java.util.UUID
 
 @Service
@@ -233,35 +234,36 @@ private fun ValidatedAppointment<UpdateAppointmentDto>.buildUpdateNote(
   }
 }.trimEnd().ifBlank { null }
 
-fun ValidatedAppointment<CreateAppointmentDto>.toNDCreateAppointment(
+fun CreateAppointmentDto.toNDCreateAppointment(
   id: UUID,
-): NDCreateAppointment {
-  val createDto = this.dto
-  return NDCreateAppointment(
-    reference = id,
-    crn = createDto.crn,
-    eventNumber = createDto.deliusEventNumber,
-    date = createDto.date,
-    startTime = createDto.startTime,
-    endTime = createDto.endTime,
-    outcome = contactOutcome?.let { NDCode(it.code) },
-    supervisor = createDto.supervisorOfficerCode?.let { NDCode(it) },
-    notes = createDto.notes,
-    hiVisWorn = null,
-    workedIntensively = null,
-    penaltyMinutes = createDto.attendanceData?.derivePenaltyMinutesDuration()?.toMinutes(),
-    minutesCredited = minutesToCredit?.toMinutes(),
-    workQuality = createDto.attendanceData?.workQuality?.let { WorkQuality.fromDto(it).upstreamType },
-    behaviour = createDto.attendanceData?.behaviour?.let { Behaviour.fromDto(it).upstreamType },
-    sensitive = createDto.sensitive,
-    alertActive = createDto.alertActive,
-    allocationId = null,
-    pickUp = NDAppointmentPickUpData(
-      location = createDto.pickUpLocationCode?.let { NDCode(it) },
-      time = createDto.pickUpTime,
-    ),
-  )
-}
+  contactOutcomeCode: String?,
+  timeToCredit: Duration?,
+) = NDCreateAppointment(
+  reference = id,
+  crn = this.crn,
+  eventNumber = this.deliusEventNumber,
+  date = this.date,
+  startTime = this.startTime,
+  endTime = this.endTime,
+  outcome = contactOutcomeCode?.let { NDCode(it) },
+  supervisor = this.supervisorOfficerCode?.let { NDCode(it) },
+  notes = this.notes,
+  hiVisWorn = null,
+  workedIntensively = null,
+  penaltyMinutes = this.attendanceData?.derivePenaltyMinutesDuration()?.toMinutes(),
+  minutesCredited = timeToCredit?.toMinutes(),
+  workQuality = this.attendanceData?.workQuality?.let { WorkQuality.fromDto(it).upstreamType },
+  behaviour = this.attendanceData?.behaviour?.let { Behaviour.fromDto(it).upstreamType },
+  sensitive = this.sensitive,
+  alertActive = this.alertActive,
+  allocationId = null,
+  pickUp = NDAppointmentPickUpData(
+    location = this.pickUpLocationCode?.let { NDCode(it) },
+    time = this.pickUpTime,
+  ),
+)
+
+fun ValidatedAppointment<CreateAppointmentDto>.toNDCreateAppointment(id: UUID) = this.dto.toNDCreateAppointment(id, this.contactOutcome?.code, this.minutesToCredit)
 
 object ToAppointmentEntity {
 

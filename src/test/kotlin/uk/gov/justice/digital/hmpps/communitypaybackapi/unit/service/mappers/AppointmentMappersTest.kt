@@ -84,6 +84,100 @@ class AppointmentMappersTest {
   private lateinit var service: AppointmentMappers
 
   @Nested
+  inner class CreateAppointmentDtoToNDCreateAppointment {
+
+    @Test
+    fun success() {
+      val appointmentId = UUID.randomUUID()
+
+      val dto = CreateAppointmentDto.valid().copy(
+        crn = "CRN123",
+        deliusEventNumber = 5,
+        date = LocalDate.of(2028, 7, 6),
+        startTime = LocalTime.of(3, 2, 1),
+        endTime = LocalTime.of(12, 11, 10),
+        pickUpLocationCode = "PICKUP10",
+        pickUpTime = LocalTime.of(13, 14, 15),
+        attendanceData = AttendanceDataDto.valid().copy(
+          penaltyMinutes = 105,
+          workQuality = AppointmentWorkQualityDto.NOT_APPLICABLE,
+          behaviour = AppointmentBehaviourDto.UNSATISFACTORY,
+        ),
+        supervisorOfficerCode = "WO3736",
+        notes = "The notes",
+        alertActive = false,
+        sensitive = true,
+      )
+      val minutesToCredit = Duration.ofMinutes(35)
+      val contactOutcome = ContactOutcomeEntity.valid().copy(code = "COE1")
+
+      val result = dto.toNDCreateAppointment(appointmentId, contactOutcome.code, minutesToCredit)
+
+      assertThat(result.reference).isEqualTo(appointmentId)
+      assertThat(result.crn).isEqualTo("CRN123")
+      assertThat(result.eventNumber).isEqualTo(5)
+      assertThat(result.date).isEqualTo(LocalDate.of(2028, 7, 6))
+      assertThat(result.startTime).isEqualTo(LocalTime.of(3, 2, 1))
+      assertThat(result.endTime).isEqualTo(LocalTime.of(12, 11, 10))
+      assertThat(result.outcome?.code).isEqualTo("COE1")
+      assertThat(result.supervisor?.code).isEqualTo("WO3736")
+      assertThat(result.notes).isEqualTo("The notes")
+      assertThat(result.hiVisWorn).isNull()
+      assertThat(result.workedIntensively).isNull()
+      assertThat(result.penaltyMinutes).isEqualTo(105)
+      assertThat(result.minutesCredited).isEqualTo(35)
+      assertThat(result.workQuality).isEqualTo(NDAppointmentWorkQuality.NOT_APPLICABLE)
+      assertThat(result.behaviour).isEqualTo(NDAppointmentBehaviour.UNSATISFACTORY)
+      assertThat(result.alertActive).isFalse
+      assertThat(result.sensitive).isTrue
+      assertThat(result.pickUp?.location?.code).isEqualTo("PICKUP10")
+      assertThat(result.pickUp?.time).isEqualTo(LocalTime.of(13, 14, 15))
+    }
+
+    @Test
+    fun `success only mandatory fields`() {
+      val appointmentId = UUID.randomUUID()
+
+      val dto = CreateAppointmentDto.valid().copy(
+        crn = "CRN123",
+        deliusEventNumber = 5,
+        date = LocalDate.of(2028, 7, 6),
+        startTime = LocalTime.of(3, 2, 1),
+        endTime = LocalTime.of(12, 11, 10),
+        pickUpLocationCode = null,
+        pickUpTime = null,
+        attendanceData = null,
+        supervisorOfficerCode = null,
+        notes = null,
+        alertActive = null,
+        sensitive = null,
+      )
+
+      val result = dto.toNDCreateAppointment(appointmentId, null, null)
+
+      assertThat(result.reference).isEqualTo(appointmentId)
+      assertThat(result.crn).isEqualTo("CRN123")
+      assertThat(result.eventNumber).isEqualTo(5)
+      assertThat(result.date).isEqualTo(LocalDate.of(2028, 7, 6))
+      assertThat(result.startTime).isEqualTo(LocalTime.of(3, 2, 1))
+      assertThat(result.endTime).isEqualTo(LocalTime.of(12, 11, 10))
+      assertThat(result.outcome).isNull()
+      assertThat(result.supervisor).isNull()
+      assertThat(result.notes).isNull()
+      assertThat(result.hiVisWorn).isNull()
+      assertThat(result.workedIntensively).isNull()
+      assertThat(result.penaltyMinutes).isNull()
+      assertThat(result.minutesCredited).isNull()
+      assertThat(result.workQuality).isNull()
+      assertThat(result.behaviour).isNull()
+      assertThat(result.alertActive).isNull()
+      assertThat(result.sensitive).isNull()
+      assertThat(result.pickUp?.location).isNull()
+      assertThat(result.pickUp?.time).isNull()
+    }
+  }
+
+  @Nested
   inner class ValidatedCreateAppointmentDtoToNDCreateAppointment {
 
     @Test
