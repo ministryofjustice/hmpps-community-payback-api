@@ -18,4 +18,6 @@ data class ValidationResult(
   }
 }
 
+fun ValidationResult.merge(other: ValidationResult): ValidationResult = ValidationResult(this.errors + other.errors, this.warnings + other.warnings)
+
 data class ValidationResultItem(val field: String, val code: String, val data: Map<String, Any>)
