@@ -16,7 +16,6 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentTaskTy
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentEventTrigger
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentEventTrigger
-import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ValidatedAppointment
 import java.time.Duration
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -77,7 +76,11 @@ sealed interface CommunityPaybackSpringEvent {
   }
 
   data class AppointmentUpdatedEvent(
-    val updateDto: ValidatedAppointment<UpdateAppointmentDto>,
+    val updateDto: UpdateAppointmentDto,
+    val project: ProjectDto,
+    val pickUpLocation: PickUpLocationDto?,
+    val contactOutcome: ContactOutcomeEntity?,
+    val minutesToCredit: Duration?,
     val appointmentEntity: AppointmentEntity,
     val existingAppointment: AppointmentDto,
     val trigger: AppointmentEventTrigger,

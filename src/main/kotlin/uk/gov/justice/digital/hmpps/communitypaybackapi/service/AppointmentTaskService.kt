@@ -69,8 +69,8 @@ class AppointmentTaskService(
 
     val task = createTravelTimeTaskIfRequired(
       appointment = event.appointmentEntity,
-      outcome = event.updateDto.contactOutcome,
-      project = event.updateDto.project,
+      outcome = event.contactOutcome,
+      project = event.project,
     )
 
     publishAppointmentTaskCreatedEventIfRequired(task)

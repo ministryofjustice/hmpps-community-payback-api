@@ -41,18 +41,18 @@ class DeliusEventTelemetryPublisher(
       properties = mapOf(
         "crn" to event.appointmentEntity.crn,
         "deliusAppointmentId" to event.appointmentEntity.deliusId.toString(),
-        "projectType" to event.updateDto.project.projectType.name,
-        "region" to event.updateDto.project.providerName,
+        "projectType" to event.project.projectType.name,
+        "region" to event.project.providerName,
         "triggeredAt" to event.trigger.triggeredAt.toString(),
         "triggeredBy" to event.trigger.triggeredBy,
-        "contactOutcome" to event.updateDto.contactOutcome?.name,
+        "contactOutcome" to event.contactOutcome?.name,
         "triggerType" to event.trigger.triggerType.name,
         "eventType" to "UPDATED",
       ),
     )
 
     val previousContactOutcome = event.existingAppointment.contactOutcomeCode
-    val updatedContactOutcome = event.updateDto.contactOutcome?.code
+    val updatedContactOutcome = event.contactOutcome?.code
     if (previousContactOutcome != null && previousContactOutcome != updatedContactOutcome) {
       telemetryService.trackEvent(
         "AppointmentOutcomeChangedEvent",

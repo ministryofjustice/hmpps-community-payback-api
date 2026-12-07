@@ -59,12 +59,12 @@ class AppointmentEventEntityFactory(
     details: CommunityPaybackSpringEvent.AppointmentUpdatedEvent,
   ): AppointmentEventEntity {
     val existingAppointment = details.existingAppointment
-    val outcome = details.updateDto.dto
-    val project = details.updateDto.project
+    val outcome = details.updateDto
+    val project = details.project
     val startTime = outcome.startTime
     val endTime = outcome.endTime
     val penaltyMinutes = outcome.attendanceData?.derivePenaltyMinutesDuration()?.toMinutes()
-    val contactOutcome = details.updateDto.contactOutcome
+    val contactOutcome = details.contactOutcome
 
     return AppointmentEventEntity(
       id = UUID.randomUUID(),
@@ -85,7 +85,7 @@ class AppointmentEventEntityFactory(
       hiVisWorn = outcome.attendanceData?.hiVisWorn,
       workedIntensively = outcome.attendanceData?.workedIntensively,
       penaltyMinutes = penaltyMinutes,
-      minutesCredited = details.updateDto.minutesToCredit?.toMinutes(),
+      minutesCredited = details.minutesToCredit?.toMinutes(),
       workQuality = outcome.attendanceData?.workQuality?.let { WorkQuality.fromDto(it) },
       behaviour = outcome.attendanceData?.behaviour?.let { Behaviour.fromDto(it) },
       alertActive = outcome.alertActive,
