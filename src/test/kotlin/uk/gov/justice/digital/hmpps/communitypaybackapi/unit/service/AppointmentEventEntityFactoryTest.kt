@@ -28,14 +28,11 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.Behaviour
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.WorkQuality
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.valid
-import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.validCreateAppointment
-import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.validUpdateAppointment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentEventEntityFactory
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentEventTrigger
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ProviderService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.TeamId
-import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ValidatedAppointment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.CommunityPaybackSpringEvent.AppointmentCreatedEvent
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.CommunityPaybackSpringEvent.AppointmentUpdatedEvent
 import java.time.Duration
@@ -102,36 +99,34 @@ class AppointmentEventEntityFactoryTest {
             triggerType = AppointmentEventTriggerType.SCHEDULING,
             triggeredBy = TRIGGERED_BY,
           ),
-          createDto = ValidatedAppointment.validCreateAppointment().copy(
-            dto = CreateAppointmentDto(
-              crn = "X12345",
-              deliusEventNumber = 48,
-              allocationId = 22,
-              projectCode = PROJECT_CODE,
-              date = LocalDate.of(2014, 6, 7),
-              startTime = LocalTime.of(10, 1),
-              endTime = LocalTime.of(16, 3),
-              pickUpLocationCode = "PICKUPLOC1",
-              pickUpTime = LocalTime.of(20, 5),
-              contactOutcomeCode = CONTACT_OUTCOME_CODE,
-              supervisorOfficerCode = "N45",
-              notes = "some notes",
-              attendanceData = AttendanceDataDto(
-                hiVisWorn = false,
-                workedIntensively = true,
-                penaltyMinutes = 300,
-                penaltyTime = HourMinuteDuration(Duration.ofMinutes(400)),
-                workQuality = AppointmentWorkQualityDto.SATISFACTORY,
-                behaviour = AppointmentBehaviourDto.UNSATISFACTORY,
-              ),
-              alertActive = false,
-              sensitive = true,
+          createDto = CreateAppointmentDto(
+            crn = "X12345",
+            deliusEventNumber = 48,
+            allocationId = 22,
+            projectCode = PROJECT_CODE,
+            date = LocalDate.of(2014, 6, 7),
+            startTime = LocalTime.of(10, 1),
+            endTime = LocalTime.of(16, 3),
+            pickUpLocationCode = "PICKUPLOC1",
+            pickUpTime = LocalTime.of(20, 5),
+            contactOutcomeCode = CONTACT_OUTCOME_CODE,
+            supervisorOfficerCode = "N45",
+            notes = "some notes",
+            attendanceData = AttendanceDataDto(
+              hiVisWorn = false,
+              workedIntensively = true,
+              penaltyMinutes = 300,
+              penaltyTime = HourMinuteDuration(Duration.ofMinutes(400)),
+              workQuality = AppointmentWorkQualityDto.SATISFACTORY,
+              behaviour = AppointmentBehaviourDto.UNSATISFACTORY,
             ),
-            minutesToCredit = Duration.ofMinutes(66),
-            project = PROJECT,
-            contactOutcome = contactOutcomeEntity,
-            pickUpLocation = pickUpLocationDto,
+            alertActive = false,
+            sensitive = true,
           ),
+          minutesToCredit = Duration.ofMinutes(66),
+          project = PROJECT,
+          contactOutcome = contactOutcomeEntity,
+          pickUpLocation = pickUpLocationDto,
         ),
       )
 
@@ -173,29 +168,27 @@ class AppointmentEventEntityFactoryTest {
             triggerType = AppointmentEventTriggerType.SCHEDULING,
             triggeredBy = TRIGGERED_BY,
           ),
-          createDto = ValidatedAppointment.validCreateAppointment().copy(
-            dto = CreateAppointmentDto(
-              crn = "X12345",
-              deliusEventNumber = 48,
-              allocationId = null,
-              projectCode = PROJECT_CODE,
-              date = LocalDate.of(2014, 6, 7),
-              startTime = LocalTime.of(10, 1),
-              endTime = LocalTime.of(16, 3),
-              pickUpLocationCode = null,
-              pickUpTime = null,
-              contactOutcomeCode = null,
-              supervisorOfficerCode = null,
-              notes = null,
-              attendanceData = null,
-              alertActive = null,
-              sensitive = null,
-            ),
-            minutesToCredit = null,
-            project = PROJECT,
-            contactOutcome = null,
-            pickUpLocation = null,
+          createDto = CreateAppointmentDto(
+            crn = "X12345",
+            deliusEventNumber = 48,
+            allocationId = null,
+            projectCode = PROJECT_CODE,
+            date = LocalDate.of(2014, 6, 7),
+            startTime = LocalTime.of(10, 1),
+            endTime = LocalTime.of(16, 3),
+            pickUpLocationCode = null,
+            pickUpTime = null,
+            contactOutcomeCode = null,
+            supervisorOfficerCode = null,
+            notes = null,
+            attendanceData = null,
+            alertActive = null,
+            sensitive = null,
           ),
+          minutesToCredit = null,
+          project = PROJECT,
+          contactOutcome = null,
+          pickUpLocation = null,
         ),
       )
 
@@ -237,15 +230,17 @@ class AppointmentEventEntityFactoryTest {
             triggerType = AppointmentEventTriggerType.SCHEDULING,
             triggeredBy = TRIGGERED_BY,
           ),
-          createDto = ValidatedAppointment.validCreateAppointment().copy(
-            dto = CreateAppointmentDto.valid().copy(
-              contactOutcomeCode = null,
-              attendanceData = AttendanceDataDto.valid().copy(
-                penaltyMinutes = 150,
-                penaltyTime = HourMinuteDuration(Duration.ofMinutes(300)),
-              ),
+          createDto = CreateAppointmentDto.valid().copy(
+            contactOutcomeCode = null,
+            attendanceData = AttendanceDataDto.valid().copy(
+              penaltyMinutes = 150,
+              penaltyTime = HourMinuteDuration(Duration.ofMinutes(300)),
             ),
           ),
+          minutesToCredit = null,
+          project = PROJECT,
+          contactOutcome = null,
+          pickUpLocation = null,
         ),
       )
 
@@ -268,31 +263,30 @@ class AppointmentEventEntityFactoryTest {
 
       val result = factory.buildUpdatedEvent(
         AppointmentUpdatedEvent(
-          updateDto = ValidatedAppointment.validUpdateAppointment().copy(
-            dto = UpdateAppointmentDto(
-              deliusId = 101L,
-              deliusVersionToUpdate = deliusVersion,
-              startTime = LocalTime.of(10, 1),
-              endTime = LocalTime.of(16, 3),
-              contactOutcomeCode = CONTACT_OUTCOME_CODE,
-              supervisorOfficerCode = "N45",
-              notes = "some notes",
-              attendanceData = AttendanceDataDto(
-                hiVisWorn = false,
-                workedIntensively = true,
-                penaltyMinutes = 300,
-                penaltyTime = HourMinuteDuration(Duration.ofMinutes(400)),
-                workQuality = AppointmentWorkQualityDto.SATISFACTORY,
-                behaviour = AppointmentBehaviourDto.UNSATISFACTORY,
-              ),
-              alertActive = false,
-              sensitive = true,
-              date = LocalDate.of(2014, 6, 7),
+          updateDto = UpdateAppointmentDto(
+            deliusId = 101L,
+            deliusVersionToUpdate = deliusVersion,
+            startTime = LocalTime.of(10, 1),
+            endTime = LocalTime.of(16, 3),
+            contactOutcomeCode = CONTACT_OUTCOME_CODE,
+            supervisorOfficerCode = "N45",
+            notes = "some notes",
+            attendanceData = AttendanceDataDto(
+              hiVisWorn = false,
+              workedIntensively = true,
+              penaltyMinutes = 300,
+              penaltyTime = HourMinuteDuration(Duration.ofMinutes(400)),
+              workQuality = AppointmentWorkQualityDto.SATISFACTORY,
+              behaviour = AppointmentBehaviourDto.UNSATISFACTORY,
             ),
-            minutesToCredit = Duration.ofMinutes(334),
-            project = PROJECT,
-            contactOutcome = contactOutcomeEntity,
+            alertActive = false,
+            sensitive = true,
+            date = LocalDate.of(2014, 6, 7),
           ),
+          minutesToCredit = Duration.ofMinutes(334),
+          project = PROJECT,
+          contactOutcome = contactOutcomeEntity,
+          pickUpLocation = null,
           appointmentEntity = AppointmentEntity.valid(),
           existingAppointment = AppointmentDto.valid().copy(
             communityPaybackId = communityPaybackId,
@@ -347,24 +341,23 @@ class AppointmentEventEntityFactoryTest {
 
       val result = factory.buildUpdatedEvent(
         AppointmentUpdatedEvent(
-          updateDto = ValidatedAppointment.validUpdateAppointment().copy(
-            dto = UpdateAppointmentDto(
-              deliusId = 101L,
-              deliusVersionToUpdate = deliusVersion,
-              startTime = LocalTime.of(10, 1, 2),
-              endTime = LocalTime.of(16, 3, 4),
-              contactOutcomeCode = null,
-              supervisorOfficerCode = "N45",
-              notes = null,
-              attendanceData = null,
-              alertActive = null,
-              sensitive = null,
-              date = LocalDate.of(2014, 6, 7),
-            ),
-            minutesToCredit = null,
-            project = PROJECT,
-            contactOutcome = null,
+          updateDto = UpdateAppointmentDto(
+            deliusId = 101L,
+            deliusVersionToUpdate = deliusVersion,
+            startTime = LocalTime.of(10, 1, 2),
+            endTime = LocalTime.of(16, 3, 4),
+            contactOutcomeCode = null,
+            supervisorOfficerCode = "N45",
+            notes = null,
+            attendanceData = null,
+            alertActive = null,
+            sensitive = null,
+            date = LocalDate.of(2014, 6, 7),
           ),
+          minutesToCredit = null,
+          project = PROJECT,
+          contactOutcome = null,
+          pickUpLocation = null,
           appointmentEntity = AppointmentEntity.valid(),
           existingAppointment = AppointmentDto.valid().copy(
             offender = OffenderDto.OffenderLimitedDto(crn = "X12345"),
@@ -414,15 +407,17 @@ class AppointmentEventEntityFactoryTest {
     fun `use penaltyMinutes instead of penaltyTime if defined`() {
       val result = factory.buildUpdatedEvent(
         AppointmentUpdatedEvent(
-          updateDto = ValidatedAppointment.validUpdateAppointment().copy(
-            UpdateAppointmentDto.valid().copy(
-              contactOutcomeCode = null,
-              attendanceData = AttendanceDataDto.valid().copy(
-                penaltyMinutes = 150,
-                penaltyTime = HourMinuteDuration(Duration.ofMinutes(300)),
-              ),
+          updateDto = UpdateAppointmentDto.valid().copy(
+            contactOutcomeCode = null,
+            attendanceData = AttendanceDataDto.valid().copy(
+              penaltyMinutes = 150,
+              penaltyTime = HourMinuteDuration(Duration.ofMinutes(300)),
             ),
           ),
+          minutesToCredit = null,
+          project = PROJECT,
+          contactOutcome = null,
+          pickUpLocation = null,
           appointmentEntity = AppointmentEntity.valid(),
           existingAppointment = AppointmentDto.valid(),
           trigger = AppointmentEventTrigger(
@@ -440,15 +435,17 @@ class AppointmentEventEntityFactoryTest {
     fun `use legacy penaltyTime if penaltyMinutes not defined`() {
       val result = factory.buildUpdatedEvent(
         AppointmentUpdatedEvent(
-          updateDto = ValidatedAppointment.validUpdateAppointment().copy(
-            UpdateAppointmentDto.valid().copy(
-              contactOutcomeCode = null,
-              attendanceData = AttendanceDataDto.valid().copy(
-                penaltyMinutes = null,
-                penaltyTime = HourMinuteDuration(Duration.ofMinutes(300)),
-              ),
+          updateDto = UpdateAppointmentDto.valid().copy(
+            contactOutcomeCode = null,
+            attendanceData = AttendanceDataDto.valid().copy(
+              penaltyMinutes = null,
+              penaltyTime = HourMinuteDuration(Duration.ofMinutes(300)),
             ),
           ),
+          minutesToCredit = null,
+          project = PROJECT,
+          contactOutcome = null,
+          pickUpLocation = null,
           appointmentEntity = AppointmentEntity.valid(),
           existingAppointment = AppointmentDto.valid(),
           trigger = AppointmentEventTrigger(

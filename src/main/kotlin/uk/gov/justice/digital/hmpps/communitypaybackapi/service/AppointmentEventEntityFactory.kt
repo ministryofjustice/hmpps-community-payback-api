@@ -21,31 +21,29 @@ class AppointmentEventEntityFactory(
     details: CommunityPaybackSpringEvent.AppointmentCreatedEvent,
   ): AppointmentEventEntity {
     val appointment = details.appointmentEntity
-    val createAppointmentDto = details.createDto.dto
-    val project = details.createDto.project
-    val pickUpLocation = details.createDto.pickUpLocation
-    val supervisorCode = createAppointmentDto.supervisorOfficerCode ?: providerService.getTeamUnallocatedSupervisor(project.getTeamId()).code
+    val createAppointmentDto = details.createDto
+    val supervisorCode = createAppointmentDto.supervisorOfficerCode ?: providerService.getTeamUnallocatedSupervisor(details.project.getTeamId()).code
 
     return AppointmentEventEntity(
       id = appointment.id,
       appointment = appointment,
       eventType = AppointmentEventType.CREATE,
       priorDeliusVersion = null,
-      projectCode = project.projectCode,
-      projectName = project.projectName,
+      projectCode = details.project.projectCode,
+      projectName = details.project.projectName,
       date = createAppointmentDto.date,
       startTime = createAppointmentDto.startTime,
       endTime = createAppointmentDto.endTime,
-      pickupLocationCode = pickUpLocation?.deliusCode,
-      pickupLocationDescription = pickUpLocation?.description,
+      pickupLocationCode = details.pickUpLocation?.deliusCode,
+      pickupLocationDescription = details.pickUpLocation?.description,
       pickupTime = createAppointmentDto.pickUpTime,
-      contactOutcome = details.createDto.contactOutcome,
+      contactOutcome = details.contactOutcome,
       supervisorOfficerCode = supervisorCode,
       notes = createAppointmentDto.notes,
       hiVisWorn = createAppointmentDto.attendanceData?.hiVisWorn,
       workedIntensively = createAppointmentDto.attendanceData?.workedIntensively,
       penaltyMinutes = createAppointmentDto.attendanceData?.derivePenaltyMinutesDuration()?.toMinutes(),
-      minutesCredited = details.createDto.minutesToCredit?.toMinutes(),
+      minutesCredited = details.minutesToCredit?.toMinutes(),
       workQuality = createAppointmentDto.attendanceData?.workQuality?.let { WorkQuality.fromDto(it) },
       behaviour = createAppointmentDto.attendanceData?.behaviour?.let { Behaviour.fromDto(it) },
       alertActive = createAppointmentDto.alertActive,
@@ -61,12 +59,12 @@ class AppointmentEventEntityFactory(
     details: CommunityPaybackSpringEvent.AppointmentUpdatedEvent,
   ): AppointmentEventEntity {
     val existingAppointment = details.existingAppointment
-    val outcome = details.updateDto.dto
-    val project = details.updateDto.project
+    val outcome = details.updateDto
+    val project = details.project
     val startTime = outcome.startTime
     val endTime = outcome.endTime
     val penaltyMinutes = outcome.attendanceData?.derivePenaltyMinutesDuration()?.toMinutes()
-    val contactOutcome = details.updateDto.contactOutcome
+    val contactOutcome = details.contactOutcome
 
     return AppointmentEventEntity(
       id = UUID.randomUUID(),
@@ -87,7 +85,7 @@ class AppointmentEventEntityFactory(
       hiVisWorn = outcome.attendanceData?.hiVisWorn,
       workedIntensively = outcome.attendanceData?.workedIntensively,
       penaltyMinutes = penaltyMinutes,
-      minutesCredited = details.updateDto.minutesToCredit?.toMinutes(),
+      minutesCredited = details.minutesToCredit?.toMinutes(),
       workQuality = outcome.attendanceData?.workQuality?.let { WorkQuality.fromDto(it) },
       behaviour = outcome.attendanceData?.behaviour?.let { Behaviour.fromDto(it) },
       alertActive = outcome.alertActive,

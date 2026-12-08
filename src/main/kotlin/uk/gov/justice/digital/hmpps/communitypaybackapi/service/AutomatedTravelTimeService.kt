@@ -44,17 +44,17 @@ class AutomatedTravelTimeService(
   @Transactional(Transactional.TxType.REQUIRED)
   fun onAppointmentCreated(event: AppointmentCreatedEvent) = processAppointmentAttendance(
     appointment = event.appointmentEntity,
-    project = event.createDto.project,
-    outcome = event.createDto.contactOutcome,
+    project = event.project,
+    outcome = event.contactOutcome,
     username = event.trigger.triggeredBy,
   )
 
   @EventListener
   @Transactional(Transactional.TxType.REQUIRED)
   fun onAppointmentUpdated(event: AppointmentUpdatedEvent) = processAppointmentAttendance(
-    appointment = event.appointmentEntity.apply { date = event.updateDto.dto.date },
-    project = event.updateDto.project,
-    outcome = event.updateDto.contactOutcome,
+    appointment = event.appointmentEntity.apply { date = event.updateDto.date },
+    project = event.project,
+    outcome = event.contactOutcome,
     username = event.trigger.triggeredBy,
   )
 

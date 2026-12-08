@@ -36,7 +36,11 @@ class AppointmentUpdateService(
     val appointmentEntity = appointmentRetrievalService.getOrCreateAppointmentEntity(existingAppointment)
 
     val updateEventDetails = AppointmentUpdatedEvent(
-      updateDto = validatedUpdate,
+      updateDto = validatedUpdate.dto,
+      project = validatedUpdate.project,
+      pickUpLocation = validatedUpdate.pickUpLocation,
+      contactOutcome = validatedUpdate.contactOutcome,
+      minutesToCredit = validatedUpdate.minutesToCredit,
       appointmentEntity = appointmentEntity,
       existingAppointment = existingAppointment,
       trigger = trigger,
