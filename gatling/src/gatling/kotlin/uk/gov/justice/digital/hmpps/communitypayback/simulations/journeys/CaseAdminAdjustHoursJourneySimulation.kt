@@ -22,7 +22,8 @@ import java.util.UUID
  */
 class CaseAdminAdjustHoursJourneySimulation : BaseSimulationBackEndApi() {
 
-  private val sc = ScenarioConfig.fromEnv()
+  // ~9 NDelius calls per journey, so 0.4 users a second is about 4 NDelius requests a second
+  private val sc = ScenarioConfig.fromEnv(ScenarioConfig.forRate(0.4))
 
   private val scn = CoreDsl.scenario("Case Admin - Adjust Hours Journey")
     .exec(buildScenario())
@@ -36,21 +37,22 @@ class CaseAdminAdjustHoursJourneySimulation : BaseSimulationBackEndApi() {
         CoreDsl.constantUsersPerSec(sc.constantUsersPerSec).during(sc.constantUsersPerSecDuring),
       ),
     ).protocols(httpProtocol)
+      .maxDuration(sc.maxDuration())
   }
 
   companion object {
     private const val FORM_TYPE = "ADJUSTMENT_UPDATE_FORM_TYPE"
 
     /** NDelius code of the 'Transfer from Another Provider' adjustment reason, as used by the E2E test */
-    private const val ADJUSTMENT_REASON_CODE = "D"
+    private const val ADJUSTMENT_REASON_CODE = "TTX"
 
     private fun getAdjustments(): ChainBuilder = CoreDsl.exec(
       HttpDsl.http("GET Person Adjustments")
-        .get("/admin/offenders/#{crn}/unpaid-work-details/#{deliusEventNumber}/adjustments?page=0&size=10&sort=date,desc")
+        .get("/admin/offenders/#{crn}/unpaid-work-details/1/adjustments?page=0&size=10&sort=date,desc")
         .check(HttpDsl.status().`is`(200)),
     )
 
-    fun buildScenario(): ChainBuilder = CoreDsl.feed(CoreDsl.csv("data/individual-placements-data.csv").circular())
+    fun buildScenario(): ChainBuilder = CoreDsl.feed(CoreDsl.csv("data/group-sessions-data.csv").circular())
       .exec(JourneySupport.startJourney())
       // Dashboard -> find a person -> person page
       .exec(JourneySupport.getAdminProviders())

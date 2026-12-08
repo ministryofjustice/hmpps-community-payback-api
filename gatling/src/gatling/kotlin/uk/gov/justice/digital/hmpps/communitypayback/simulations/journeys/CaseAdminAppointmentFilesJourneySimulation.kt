@@ -17,7 +17,8 @@ import java.util.UUID
  */
 class CaseAdminAppointmentFilesJourneySimulation : BaseSimulationBackEndApi() {
 
-  private val sc = ScenarioConfig.fromEnv()
+  // ~15 NDelius calls per journey, so 0.25 users a second is about 4 NDelius requests a second
+  private val sc = ScenarioConfig.fromEnv(ScenarioConfig.forRate(0.25))
 
   private val scn = CoreDsl.scenario("Case Admin - Appointment Files Journey")
     .exec(buildScenario())
@@ -31,10 +32,11 @@ class CaseAdminAppointmentFilesJourneySimulation : BaseSimulationBackEndApi() {
         CoreDsl.constantUsersPerSec(sc.constantUsersPerSec).during(sc.constantUsersPerSecDuring),
       ),
     ).protocols(httpProtocol)
+      .maxDuration(sc.maxDuration())
   }
 
   companion object {
-    fun buildScenario(): ChainBuilder = CoreDsl.feed(CoreDsl.csv("data/individual-placements-data.csv").circular())
+    fun buildScenario(): ChainBuilder = CoreDsl.feed(CoreDsl.csv("data/group-sessions-data.csv").circular())
       .exec(JourneySupport.startJourney())
       .exec { session ->
         session

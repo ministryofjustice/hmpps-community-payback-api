@@ -27,35 +27,40 @@ on:
           - uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.CaseAdminAdjustHoursJourneySimulation
           - uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.CaseAdminOnlineLearningJourneySimulation
           - uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.SupervisorGroupSessionJourneySimulation
-      nothingFor:
-        description: "How long to wait before starting the onslaught"
+      loadMultiplier:
+        description: "Scales the simulation's default load, e.g. 1.4 for 40% more users (leave empty for 1)"
         required: false
-        default: "5"
+        default: ""
+        type: string
+      nothingFor:
+        description: "How long to wait before starting the onslaught (leave empty for the simulation's own default)"
+        required: false
+        default: ""
         type: string
       atOnceUsers:
-        description: "Number of initial concurrent users"
+        description: "Number of initial concurrent users (leave empty for the simulation's own default)"
         required: false
-        default: "1"
+        default: ""
         type: string
       rampUsers:
-        description: "How many users to increase to over time"
+        description: "How many users to increase to over time (leave empty for the simulation's own default)"
         required: false
-        default: "180"
+        default: ""
         type: string
       rampUsersDuring:
-        description: "Number of seconds over which to increase the user count"
+        description: "Number of seconds over which to increase the user count (leave empty for the simulation's own default)"
         required: false
-        default: "90"
+        default: ""
         type: string
       constantUsersPerSec:
-        description: "The number of new users to start per second"
+        description: "The number of new users to start per second (leave empty for the simulation's own default)"
         required: false
-        default: "2.0"
+        default: ""
         type: string
       constantUsersPerSecDuring:
-        description: "The time period in seconds over which peak load should be applied"
+        description: "The time period in seconds over which peak load should be applied (leave empty for the simulation's own default)"
         required: false
-        default: "200"
+        default: ""
         type: string
 
 jobs:
@@ -104,14 +109,9 @@ jobs:
             export RAMP_USERS_DURING="${{ github.event.inputs.rampUsersDuring }}"
             export CONSTANT_USERS_PER_SEC="${{ github.event.inputs.constantUsersPerSec }}"
             export CONSTANT_USERS_PER_SEC_DURING="${{ github.event.inputs.constantUsersPerSecDuring }}"
+            export LOAD_MULTIPLIER="${{ github.event.inputs.loadMultiplier }}"
             export ENV_NAME="${{ github.event.inputs.envName }}"
 
-            NOTHING_FOR="${NOTHING_FOR:-5}"
-            AT_ONCE_USERS="${AT_ONCE_USERS:-1}"
-            RAMP_USERS="${RAMP_USERS:-180}"
-            RAMP_USERS_DURING="${RAMP_USERS_DURING:-90}"
-            CONSTANT_USERS_PER_SEC="${CONSTANT_USERS_PER_SEC:-2.0}"
-            CONSTANT_USERS_PER_SEC_DURING="${CONSTANT_USERS_PER_SEC_DURING:-200}"
             ENV_NAME="${ENV_NAME:-dev}"
 
             set -eo pipefail
@@ -128,6 +128,7 @@ jobs:
             ARGS+=("-PrampUsersDuring=$RAMP_USERS_DURING")
             ARGS+=("-PconstantUsersPerSec=$CONSTANT_USERS_PER_SEC")
             ARGS+=("-PconstantUsersPerSecDuring=$CONSTANT_USERS_PER_SEC_DURING")
+            ARGS+=("-PloadMultiplier=$LOAD_MULTIPLIER")
             ARGS+=("-PenvName=$ENV_NAME")
 
             if [ "$ENV_NAME" = "dev" ]; then

@@ -16,11 +16,15 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentsDt
  *
  * Mirrors the UI E2E tests `tests/group-placements/bulk_update_attended.spec.ts` and
  * `bulk_update_not_attended.spec.ts` (both use the same endpoints): open a group session,
- * pick several people, step through supervisor / project / outcome and save them in one request.
+ * pick everyone in it, step through supervisor / project / outcome and save them in one request.
+ *
+ * Uses its own feeder with one row per session: the other group session feeders have a row per appointment,
+ * so consecutive journeys would land on the same session and conflict (409) with each other.
  */
 class CaseAdminBulkUpdateGroupSessionJourneySimulation : BaseSimulationBackEndApi() {
 
-  private val sc = ScenarioConfig.fromEnv()
+  // ~8 NDelius calls per journey, so 0.5 users a second is about 4 NDelius requests a second
+  private val sc = ScenarioConfig.fromEnv(ScenarioConfig.forRate(0.5))
 
   private val scn = CoreDsl.scenario("Case Admin - Bulk Update Group Session Journey")
     .exec(buildScenario())
@@ -34,13 +38,16 @@ class CaseAdminBulkUpdateGroupSessionJourneySimulation : BaseSimulationBackEndAp
         CoreDsl.constantUsersPerSec(sc.constantUsersPerSec).during(sc.constantUsersPerSecDuring),
       ),
     ).protocols(httpProtocol)
+      .maxDuration(sc.maxDuration())
   }
 
   companion object {
     private const val FORM_TYPE = "APPOINTMENT_UPDATE_ADMIN"
-    private const val MAX_PEOPLE_TO_UPDATE = 3
 
-    fun buildScenario(): ChainBuilder = CoreDsl.feed(CoreDsl.csv("data/group-sessions-data.csv").circular())
+    /** The load test seed data has 4 people per session */
+    private const val MAX_PEOPLE_TO_UPDATE = 4
+
+    fun buildScenario(): ChainBuilder = CoreDsl.feed(CoreDsl.csv("data/group-session-dates-data.csv").circular())
       .exec(JourneySupport.startJourney())
       .exec(JourneySupport.searchGroupSessions())
       .pause(shortPause)

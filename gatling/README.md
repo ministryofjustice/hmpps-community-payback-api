@@ -30,18 +30,33 @@ An example run command is:
 ```shell
 ./tools/scripts/run_loadtest.sh \
     --env dev \
-    --nothing-for 5 \
-    --at-once-users 1 \
-    --ramp-users 180 \
-    --ramp-users-during 90 \
-    --constant-users-per-sec 2.0 \
-    --constant-users-per-sec-during 200
+    --simulation uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.CaseAdminGroupSessionsJourneySimulation
 ```
 
-These are the defaults, run against dev: 600 users over about 5 minutes
-(1 at once, a 90 second ramp up to 2 new users a second, then 2 new users a second for 200 seconds).
-Delius in dev can only take a limited load: the old defaults (20 at once, then 20 new users a second)
-exhausted its database connections, so raise these with care.
+Each journey has its own default load, about 5 minutes long: 1 user at once, a 90 second ramp, then a constant
+rate for 200 seconds. The rates are sized so each journey puts about 4 requests a second on NDelius, the most dev
+handled with no slowdown in the April 2026 runs. Journeys that make more NDelius calls start fewer users:
+
+| Journey | NDelius calls per journey (approx.) | New users a second |
+|---|---|---|
+| SupervisorGroupSessionJourneySimulation | 13 | 0.33 |
+| CaseAdminGroupSessionsJourneySimulation | 7 | 0.5 |
+| CaseAdminIndividualPlacementJourneySimulation | 6 | 0.67 |
+| CaseAdminOnlineLearningJourneySimulation | 6 | 0.67 |
+| CaseAdminBulkUpdateGroupSessionJourneySimulation | 8 | 0.5 |
+| CaseAdminCreateAppointmentJourneySimulation | 8 | 0.5 |
+| CaseAdminAdjustHoursJourneySimulation | 9 | 0.4 |
+| CaseAdminAppointmentFilesJourneySimulation | 15 | 0.25 |
+
+`--load-multiplier` scales a journey's default load: `--load-multiplier 1.4` starts 40% more users in the same time
+(about 5.6 NDelius requests a second instead of 4), and `--load-multiplier 0.5` halves it. Any of the `--nothing-for`,
+`--at-once-users`, `--ramp-users`, `--ramp-users-during`, `--constant-users-per-sec` and
+`--constant-users-per-sec-during` options sets that value directly, and wins over the multiplier. Each run also stops after
+`--max-duration-seconds` (default: the load time plus 60 seconds), so a slowdown can't keep users piling up.
+
+Delius in dev can only take a limited load. 2 new users a second on the supervisor journey (about 26 NDelius
+requests a second) took dev down in December 2026, so step up from the defaults with care, and only while
+the p95 response time stays low with no errors.
 
 ## User journeys
 
@@ -63,6 +78,30 @@ endpoints (for example 'attended' and 'not attended' outcomes) share one journey
 
 Journeys that write data: create appointment books a future appointment with no outcome, adjust hours
 adds a 1 minute adjustment, and appointment files deletes the file it uploads.
+
+## Seed individual placements for load testing
+
+In the Community Payback UI repository, run the **Seed unpaid work data** workflow with
+`seed_data_file=load_test_individual_placements.yml` and `project=project-allocations`.
+This creates four individual placement projects with 25 people each, each with a 200 hour
+requirement. Project names are reused, but each run creates another 100 people and allocations.
+The seeder uses the existing project allocation steps to schedule appointments in NDelius.
+
+Once appointments are available, generate their Gatling feeder from this repository:
+
+```shell
+./tools/scripts/generate_loadtest_data.sh --project-type-group INDIVIDUAL
+```
+
+The generator finds projects named `Load test individual placement ...` in the CPB Automated Test Team,
+fetches their appointments, and writes only `individual-placements-data.csv`. It uses the last seven
+days by default; use `--from` and `--to` to choose another range. Appointments must have started before
+they can be included, so run after 09:00 on the seeding day, or use an earlier appointment date.
+Credentials are read from Kubernetes unless `--token` or client credentials are supplied.
+
+The default GROUP generator mode leaves the individual feeder untouched. The individual placement,
+create appointment, adjustment and file journeys share the individual feeder, so run them separately
+to avoid concurrent writes to the same appointments.
 
 ## Recreate an E2E test
 

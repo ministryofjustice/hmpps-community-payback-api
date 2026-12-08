@@ -17,7 +17,8 @@ import uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.Journe
  */
 class SupervisorGroupSessionJourneySimulation : BaseSimulationBackEndApi(isSupervisor = true) {
 
-  private val sc = ScenarioConfig.fromEnv()
+  // ~13 NDelius calls per journey, so 0.33 users a second is about 4 NDelius requests a second
+  private val sc = ScenarioConfig.fromEnv(ScenarioConfig.forRate(0.33))
 
   private val scn = CoreDsl.scenario("Supervisor - Group Session Journey")
     .exec(buildScenario())
@@ -31,6 +32,7 @@ class SupervisorGroupSessionJourneySimulation : BaseSimulationBackEndApi(isSuper
         CoreDsl.constantUsersPerSec(sc.constantUsersPerSec).during(sc.constantUsersPerSecDuring),
       ),
     ).protocols(httpProtocol)
+      .maxDuration(sc.maxDuration())
   }
 
   companion object {

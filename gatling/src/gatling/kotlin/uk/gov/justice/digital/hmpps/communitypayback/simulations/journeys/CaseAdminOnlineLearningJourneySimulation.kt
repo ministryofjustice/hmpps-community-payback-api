@@ -18,10 +18,15 @@ import java.time.LocalDate
  * Mirrors the UI E2E tests in `tests/ete/course_completion_*.spec.ts`:
  * search course completions, open one, work through the process form
  * (CRN -> person -> history -> project -> outcome -> confirm) and credit the time.
+ *
+ * Each resolution credits 1 minute, dated on the row's session date. An empty appointmentId in the
+ * feeder data means 'create a new appointment' (as in course_completion_new_appointment.spec.ts).
+ * ete-course-completions-data.csv is built by tools/scripts/generate_loadtest_data.sh.
  */
 class CaseAdminOnlineLearningJourneySimulation : BaseSimulationBackEndApi() {
 
-  private val sc = ScenarioConfig.fromEnv()
+  // ~6 NDelius calls per journey, so 0.67 users a second is about 4 NDelius requests a second
+  private val sc = ScenarioConfig.fromEnv(ScenarioConfig.forRate(0.67))
 
   private val scn = CoreDsl.scenario("Case Admin - ETE Online Learning Journey")
     .exec(buildScenario())
@@ -35,6 +40,7 @@ class CaseAdminOnlineLearningJourneySimulation : BaseSimulationBackEndApi() {
         CoreDsl.constantUsersPerSec(sc.constantUsersPerSec).during(sc.constantUsersPerSecDuring),
       ),
     ).protocols(httpProtocol)
+      .maxDuration(sc.maxDuration())
   }
 
   companion object {
@@ -110,9 +116,9 @@ class CaseAdminOnlineLearningJourneySimulation : BaseSimulationBackEndApi() {
           type = CourseCompletionResolutionTypeDto.CREDIT_TIME,
           creditTimeDetails = CourseCompletionCreditTimeDetailsDto(
             deliusEventNumber = deliusEventNumber,
-            date = LocalDate.now(),
-            appointmentIdToUpdate = session.getLong("appointmentId"),
-            minutesToCredit = 180,
+            date = session.getString("sessionDate")?.takeIf { it.isNotBlank() }?.let { LocalDate.parse(it) } ?: LocalDate.now(),
+            appointmentIdToUpdate = session.getString("appointmentId")?.toLongOrNull(),
+            minutesToCredit = 1,
             contactOutcomeCode = "ATTC",
             projectCode = session.getString("projectCode")!!,
             notes = null,

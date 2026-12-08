@@ -15,6 +15,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AttendanceDataDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentDto
 import java.time.Duration
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.util.UUID
 
 /**
@@ -47,17 +48,26 @@ object JourneySupport {
       .set("overdueFromDate", today.minusDays(INDIVIDUAL_PLACEMENTS_OVERDUE_DAYS).toString())
   }
 
+  /** 'Attended - complied' */
+  private const val ATTENDED_COMPLIED_OUTCOME_CODE = "ATTC"
+
   /**
-   * Builds an update that keeps the appointment's outcome and times, only changing the attendance data,
-   * so that repeated runs don't push the appointment into a different state
+   * Builds an update that records the appointment as 'attended - complied' for 1 minute (start time to
+   * start time + 1 minute), so repeated runs only use a minute of the person's requirement each time.
+   *
+   * The notes are different on every save. The API skips an update that is logically identical to the
+   * last one it sent, so without this many saves would never reach NDelius.
+   *
+   * The API only allows an attended outcome once the appointment has started, so the feeder data must use
+   * appointments from today (after their start time) or earlier.
    */
   fun toUpdateAppointmentDto(appointment: AppointmentDto, supervisorOfficerCode: String? = null) = UpdateAppointmentDto(
     deliusId = appointment.id,
     deliusVersionToUpdate = appointment.version,
     date = appointment.date,
     startTime = appointment.startTime,
-    endTime = appointment.endTime,
-    contactOutcomeCode = appointment.contactOutcomeCode,
+    endTime = appointment.startTime.plusMinutes(1),
+    contactOutcomeCode = ATTENDED_COMPLIED_OUTCOME_CODE,
     attendanceData = AttendanceDataDto(
       hiVisWorn = true,
       workedIntensively = true,
@@ -65,6 +75,7 @@ object JourneySupport {
       behaviour = AppointmentBehaviourDto.entries.toTypedArray().random(),
     ),
     supervisorOfficerCode = supervisorOfficerCode ?: appointment.supervisorOfficerCode,
+    notes = "Load test update ${OffsetDateTime.now()} ${UUID.randomUUID()}",
     alertActive = appointment.alertActive,
     sensitive = appointment.sensitive,
   )

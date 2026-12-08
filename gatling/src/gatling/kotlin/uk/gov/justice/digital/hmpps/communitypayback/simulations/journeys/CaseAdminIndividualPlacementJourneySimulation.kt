@@ -16,7 +16,8 @@ import uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.Journe
  */
 class CaseAdminIndividualPlacementJourneySimulation : BaseSimulationBackEndApi() {
 
-  private val sc = ScenarioConfig.fromEnv()
+  // ~6 NDelius calls per journey, so 0.67 users a second is about 4 NDelius requests a second
+  private val sc = ScenarioConfig.fromEnv(ScenarioConfig.forRate(0.67))
 
   private val scn = CoreDsl.scenario("Case Admin - Individual Placement Journey")
     .exec(buildScenario())
@@ -30,6 +31,7 @@ class CaseAdminIndividualPlacementJourneySimulation : BaseSimulationBackEndApi()
         CoreDsl.constantUsersPerSec(sc.constantUsersPerSec).during(sc.constantUsersPerSecDuring),
       ),
     ).protocols(httpProtocol)
+      .maxDuration(sc.maxDuration())
   }
 
   companion object {
