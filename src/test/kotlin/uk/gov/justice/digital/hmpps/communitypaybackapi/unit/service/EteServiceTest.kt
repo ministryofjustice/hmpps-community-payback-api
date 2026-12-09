@@ -236,6 +236,7 @@ class EteServiceTest {
         ),
         ValidationResult.success(),
       )
+      every { appointmentService.updateAppointment(any(), any(), any()) } returns Validated.Passed(Unit, ValidationResult.success())
 
       eteService.recordCourseCompletionResolution(event.id, updateResolution)
 
@@ -365,6 +366,7 @@ class EteServiceTest {
         listOf(CreatedAppointmentDto(UUID.randomUUID(), 456L)),
         ValidationResult.success(),
       )
+      every { appointmentService.updateAppointment(any(), any(), any()) } returns Validated.Passed(Unit, ValidationResult.success())
 
       eteService.recordCourseCompletionResolution(event.id, updateResolution)
 
@@ -423,6 +425,7 @@ class EteServiceTest {
         listOf(CreatedAppointmentDto(UUID.randomUUID(), 456L)),
         ValidationResult.success(),
       )
+      every { appointmentService.updateAppointment(any(), any(), any()) } returns Validated.Passed(Unit, ValidationResult.success())
 
       eteService.recordCourseCompletionResolution(event.id, updateResolution)
 

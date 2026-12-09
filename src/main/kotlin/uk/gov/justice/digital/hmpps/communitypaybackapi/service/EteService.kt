@@ -308,7 +308,7 @@ class EteService(
             existingAppointment = it,
           ),
           trigger = appointmentEventTrigger,
-        )
+        ).orThrow()
       } catch (e: Exception) {
         // the rollback only removes our records, so remove the appointments already created in NDelius (see ADR 0005)
         if (createdAppointments.isNotEmpty()) {

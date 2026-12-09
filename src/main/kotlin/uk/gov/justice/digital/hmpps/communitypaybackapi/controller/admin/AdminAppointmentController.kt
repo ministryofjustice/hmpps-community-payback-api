@@ -125,7 +125,7 @@ class AdminAppointmentController(
     @PathVariable projectCode: String,
     @PathVariable deliusAppointmentId: Long,
     @RequestBody update: UpdateAppointmentDto,
-  ) {
+  ): ApiResponseEntity<Unit> {
     if (update.deliusId != deliusAppointmentId) {
       badRequest("ID in URL should match ID in payload")
     }
@@ -133,7 +133,7 @@ class AdminAppointmentController(
     val id = DeliusAppointmentIdDto(projectCode, update.deliusId)
     val existingAppointment = appointmentService.getAppointment(id) ?: notFound("Appointment", id)
 
-    appointmentService.updateAppointment(
+    val updatedAppointment = appointmentService.updateAppointment(
       existingAppointment = existingAppointment,
       update = update,
       trigger = AppointmentEventTrigger(
@@ -142,6 +142,8 @@ class AdminAppointmentController(
         triggeredBy = contextService.getUserName(),
       ),
     )
+
+    return ApiResponseBody.fromValidated(updatedAppointment).toResponseEntity()
   }
 
   @PostMapping(
