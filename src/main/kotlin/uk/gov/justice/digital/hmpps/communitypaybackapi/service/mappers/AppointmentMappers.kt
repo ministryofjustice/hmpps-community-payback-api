@@ -174,63 +174,61 @@ private fun AppointmentEventEntity.toAppointmentDomainEventDetail() = Appointmen
   behaviour = this.behaviour?.dtoType,
 )
 
-fun ValidatedAppointment<UpdateAppointmentDto>.toNDUpdateAppointment(
+fun UpdateAppointmentDto.toNDUpdateAppointment(
   existingAppointment: AppointmentDto,
-): NDUpdateAppointment {
-  val updateDto = dto
+  contactOutcomeCode: String?,
+  timeToCredit: Duration?,
+): NDUpdateAppointment = NDUpdateAppointment(
+  version = this.deliusVersionToUpdate,
+  date = this.date,
+  startTime = this.startTime,
+  endTime = this.endTime,
+  outcome = contactOutcomeCode?.let { NDCode(it) },
+  supervisor = NDCode(this.supervisorOfficerCode),
+  supervisorTeam = NDCode(this.resolveSupervisorTeamCode(existingAppointment)),
+  project = NDCode(this.resolveProjectCode(existingAppointment)),
+  notes = buildUpdateNote(existingAppointment),
+  hiVisWorn = null,
+  workedIntensively = null,
+  penaltyMinutes = this.attendanceData?.derivePenaltyMinutesDuration()?.toMinutes(),
+  minutesCredited = timeToCredit?.toMinutes(),
+  workQuality = this.attendanceData?.workQuality?.let { WorkQuality.fromDto(it).upstreamType },
+  behaviour = this.attendanceData?.behaviour?.let { Behaviour.fromDto(it).upstreamType },
+  sensitive = this.sensitive,
+  alertActive = this.alertActive,
+  pickUp = existingAppointment.pickUpData?.let { pickUpData ->
+    NDAppointmentPickUpData(
+      time = pickUpData.time,
+      location = pickUpData.locationCode?.let { NDCode(it) },
+    )
+  },
+)
 
-  return NDUpdateAppointment(
-    version = updateDto.deliusVersionToUpdate,
-    date = updateDto.date,
-    startTime = updateDto.startTime,
-    endTime = updateDto.endTime,
-    outcome = this.contactOutcome?.let { NDCode(it.code) },
-    supervisor = NDCode(updateDto.supervisorOfficerCode),
-    supervisorTeam = NDCode(updateDto.resolveSupervisorTeamCode(existingAppointment)),
-    project = NDCode(updateDto.resolveProjectCode(existingAppointment)),
-    notes = buildUpdateNote(existingAppointment),
-    hiVisWorn = null,
-    workedIntensively = null,
-    penaltyMinutes = updateDto.attendanceData?.derivePenaltyMinutesDuration()?.toMinutes(),
-    minutesCredited = minutesToCredit?.toMinutes(),
-    workQuality = updateDto.attendanceData?.workQuality?.let { WorkQuality.fromDto(it).upstreamType },
-    behaviour = updateDto.attendanceData?.behaviour?.let { Behaviour.fromDto(it).upstreamType },
-    sensitive = updateDto.sensitive,
-    alertActive = updateDto.alertActive,
-    pickUp = existingAppointment.pickUpData?.let { pickUpData ->
-      NDAppointmentPickUpData(
-        time = pickUpData.time,
-        location = pickUpData.locationCode?.let { NDCode(it) },
-      )
-    },
-  )
-}
+fun ValidatedAppointment<UpdateAppointmentDto>.toNDUpdateAppointment(existingAppointment: AppointmentDto) = this.dto.toNDUpdateAppointment(existingAppointment, this.contactOutcome?.code, this.minutesToCredit)
 
-private fun ValidatedAppointment<UpdateAppointmentDto>.buildUpdateNote(
+private fun UpdateAppointmentDto.buildUpdateNote(
   existingAppointment: AppointmentDto,
 ) = buildString {
-  val updateDto = dto
-
   val existingDate = existingAppointment.date
-  val updatedDate = updateDto.date
+  val updatedDate = date
   if (updatedDate != existingDate) {
     appendLine("Appointment Date changed from ${existingDate.formatForUser()} to ${updatedDate.formatForUser()}")
   }
 
   val existingStartTime = existingAppointment.startTime
-  val updatedStartTime = updateDto.startTime
+  val updatedStartTime = startTime
   if (updatedStartTime != existingStartTime) {
     appendLine("Appointment Start Time changed from ${existingStartTime.formatForUser()} to ${updatedStartTime.formatForUser()}")
   }
 
   val existingEndTime = existingAppointment.endTime
-  val updatedEndTime = updateDto.endTime
+  val updatedEndTime = endTime
   if (updatedEndTime != existingEndTime) {
     appendLine("Appointment End Time changed from ${existingEndTime.formatForUser()} to ${updatedEndTime.formatForUser()}")
   }
 
-  if (updateDto.notes?.isNotBlank() == true) {
-    appendLine(updateDto.notes)
+  if (notes?.isNotBlank() == true) {
+    appendLine(notes)
   }
 }.trimEnd().ifBlank { null }
 

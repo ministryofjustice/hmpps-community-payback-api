@@ -58,6 +58,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.validFull
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.validUpdateAppointment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.random
+import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.randomDuration
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ValidatedAppointment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.AppointmentMappers
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.ToAppointmentEntity.toAppointmentEntity
@@ -275,6 +276,247 @@ class AppointmentMappersTest {
       assertThat(result.sensitive).isNull()
       assertThat(result.pickUp?.location).isNull()
       assertThat(result.pickUp?.time).isNull()
+    }
+  }
+
+  @Nested
+  inner class UpdateAppointmentDtoToNDUpdateAppointment {
+
+    @Test
+    fun `success with all fields updated`() {
+      val priorDeliusVersion = UUID.randomUUID()
+
+      val existingAppointment = AppointmentDto.valid().copy(
+        projectCode = "PROJECT1",
+        supervisingTeamCode = "TEAM1",
+        date = LocalDate.of(2020, 1, 2),
+        startTime = LocalTime.of(2, 2, 1),
+        endTime = LocalTime.of(11, 11, 10),
+        pickUpData = PickUpDataDto.valid().copy(
+          time = LocalTime.of(1, 0, 0),
+          locationCode = "PICKUP1",
+        ),
+      )
+
+      val dto = UpdateAppointmentDto.valid().copy(
+        contactOutcomeCode = "OUTCOME2",
+        deliusId = 101L,
+        deliusVersionToUpdate = priorDeliusVersion,
+        date = LocalDate.of(2018, 12, 9),
+        startTime = LocalTime.of(3, 2, 1),
+        endTime = LocalTime.of(12, 11, 10),
+        attendanceData = AttendanceDataDto.valid().copy(
+          penaltyMinutes = 105,
+          workQuality = AppointmentWorkQualityDto.NOT_APPLICABLE,
+          behaviour = AppointmentBehaviourDto.UNSATISFACTORY,
+        ),
+        supervisorOfficerCode = "WO3736",
+        supervisorTeamCode = "TEAM2",
+        projectCode = "PROJECT2",
+        notes = "The notes",
+        alertActive = false,
+        sensitive = true,
+      )
+
+      val result = dto.toNDUpdateAppointment(
+        existingAppointment,
+        "COE1",
+        Duration.ofMinutes(35),
+      )
+
+      assertThat(result.version).isEqualTo(priorDeliusVersion)
+      assertThat(result.date).isEqualTo(LocalDate.of(2018, 12, 9))
+      assertThat(result.startTime).isEqualTo(LocalTime.of(3, 2, 1))
+      assertThat(result.endTime).isEqualTo(LocalTime.of(12, 11, 10))
+      assertThat(result.outcome!!.code).isEqualTo("COE1")
+      assertThat(result.supervisor.code).isEqualTo("WO3736")
+      assertThat(result.supervisorTeam.code).isEqualTo("TEAM2")
+      assertThat(result.project.code).isEqualTo("PROJECT2")
+      assertThat(result.notes).isEqualTo(
+        """
+          |Appointment Date changed from 02/01/2020 to 09/12/2018
+          |Appointment Start Time changed from 02:02 to 03:02
+          |Appointment End Time changed from 11:11 to 12:11
+          |The notes
+        """.trimMargin(),
+      )
+      assertThat(result.hiVisWorn).isNull()
+      assertThat(result.workedIntensively).isNull()
+      assertThat(result.penaltyMinutes).isEqualTo(105)
+      assertThat(result.minutesCredited).isEqualTo(35)
+      assertThat(result.workQuality).isEqualTo(NDAppointmentWorkQuality.NOT_APPLICABLE)
+      assertThat(result.behaviour).isEqualTo(NDAppointmentBehaviour.UNSATISFACTORY)
+      assertThat(result.alertActive).isFalse
+      assertThat(result.sensitive).isTrue
+      assertThat(result.pickUp?.time).isEqualTo(LocalTime.of(1, 0, 0))
+      assertThat(result.pickUp?.location?.code).isEqualTo("PICKUP1")
+    }
+
+    @Test
+    fun `success with only mandatory fields`() {
+      val priorDeliusVersion = UUID.randomUUID()
+
+      val existingAppointment = AppointmentDto.valid().copy(
+        projectCode = "PROJECT1",
+        supervisingTeamCode = "TEAM1",
+        date = LocalDate.of(2020, 1, 2),
+        startTime = LocalTime.of(3, 2, 1),
+        endTime = LocalTime.of(12, 11, 10),
+        pickUpData = null,
+      )
+
+      val dto = UpdateAppointmentDto.valid().copy(
+        deliusId = 101L,
+        deliusVersionToUpdate = priorDeliusVersion,
+        date = LocalDate.of(2020, 1, 2),
+        startTime = LocalTime.of(3, 2, 1),
+        endTime = LocalTime.of(12, 11, 10),
+        attendanceData = null,
+        supervisorOfficerCode = "WO3736",
+        supervisorTeamCode = "TEAM2",
+        projectCode = "PROJECT2",
+        notes = null,
+        alertActive = null,
+        sensitive = null,
+      )
+
+      val result = dto.toNDUpdateAppointment(existingAppointment, null, null)
+
+      assertThat(result.version).isEqualTo(priorDeliusVersion)
+      assertThat(result.date).isEqualTo(LocalDate.of(2020, 1, 2))
+      assertThat(result.startTime).isEqualTo(LocalTime.of(3, 2, 1))
+      assertThat(result.endTime).isEqualTo(LocalTime.of(12, 11, 10))
+      assertThat(result.outcome).isNull()
+      assertThat(result.supervisor.code).isEqualTo("WO3736")
+      assertThat(result.supervisorTeam.code).isEqualTo("TEAM2")
+      assertThat(result.project.code).isEqualTo("PROJECT2")
+      assertThat(result.notes).isNull()
+      assertThat(result.hiVisWorn).isNull()
+      assertThat(result.workedIntensively).isNull()
+      assertThat(result.penaltyMinutes).isNull()
+      assertThat(result.minutesCredited).isNull()
+      assertThat(result.workQuality).isNull()
+      assertThat(result.behaviour).isNull()
+      assertThat(result.alertActive).isNull()
+      assertThat(result.sensitive).isNull()
+      assertThat(result.pickUp).isNull()
+    }
+
+    @Test
+    fun `if date changes add to note before user provided note`() {
+      val existingAppointment = AppointmentDto.valid().copy(
+        date = LocalDate.of(2021, 2, 3),
+        startTime = LocalTime.of(0, 1),
+        endTime = LocalTime.of(12, 45),
+      )
+
+      val dto = UpdateAppointmentDto.valid().copy(
+        date = LocalDate.of(2020, 1, 2),
+        startTime = LocalTime.of(0, 1),
+        endTime = LocalTime.of(12, 45),
+        notes = "The user provided notes",
+      )
+
+      val result = dto.toNDUpdateAppointment(
+        existingAppointment,
+        String.random(4),
+        randomDuration(),
+      )
+
+      assertThat(result.notes).isEqualTo(
+        """
+          |Appointment Date changed from 03/02/2021 to 02/01/2020
+          |The user provided notes
+        """.trimMargin(),
+      )
+    }
+
+    @Test
+    fun `if start time changes add to note before user provided note`() {
+      val existingAppointment = AppointmentDto.valid().copy(
+        date = LocalDate.of(2021, 2, 3),
+        startTime = LocalTime.of(1, 2),
+        endTime = LocalTime.of(12, 45),
+      )
+
+      val dto = UpdateAppointmentDto.valid().copy(
+        date = LocalDate.of(2021, 2, 3),
+        startTime = LocalTime.of(0, 1),
+        endTime = LocalTime.of(12, 45),
+        notes = "The user provided notes",
+      )
+
+      val result = dto.toNDUpdateAppointment(
+        existingAppointment,
+        String.random(4),
+        randomDuration(),
+      )
+
+      assertThat(result.notes).isEqualTo(
+        """
+          |Appointment Start Time changed from 01:02 to 00:01
+          |The user provided notes
+        """.trimMargin(),
+      )
+    }
+
+    @Test
+    fun `if end time changes add to note before user provided note`() {
+      val existingAppointment = AppointmentDto.valid().copy(
+        date = LocalDate.of(2021, 2, 3),
+        startTime = LocalTime.of(1, 2),
+        endTime = LocalTime.of(12, 45),
+      )
+
+      val dto = UpdateAppointmentDto.valid().copy(
+        date = LocalDate.of(2021, 2, 3),
+        startTime = LocalTime.of(1, 2),
+        endTime = LocalTime.of(13, 50),
+        notes = "The user provided notes",
+      )
+
+      val result = dto.toNDUpdateAppointment(
+        existingAppointment,
+        String.random(4),
+        randomDuration(),
+      )
+
+      assertThat(result.notes).isEqualTo(
+        """
+          |Appointment End Time changed from 12:45 to 13:50
+          |The user provided notes
+        """.trimMargin(),
+      )
+    }
+
+    @Test
+    fun `all date time fields change without user provided note`() {
+      val existingAppointment = AppointmentDto.valid().copy(
+        date = LocalDate.of(2020, 1, 2),
+        startTime = LocalTime.of(2, 2, 1),
+        endTime = LocalTime.of(11, 11, 10),
+      )
+
+      val dto = UpdateAppointmentDto.valid().copy(
+        date = LocalDate.of(2018, 12, 9),
+        startTime = LocalTime.of(3, 2, 1),
+        endTime = LocalTime.of(12, 11, 10),
+        notes = " ",
+      )
+
+      val result = dto.toNDUpdateAppointment(
+        existingAppointment,
+        String.random(4),
+        randomDuration(),
+      )
+
+      assertThat(result.notes).isEqualTo(
+        """
+          |Appointment Date changed from 02/01/2020 to 09/12/2018
+          |Appointment Start Time changed from 02:02 to 03:02
+          |Appointment End Time changed from 11:11 to 12:11
+        """.trimMargin(),
+      )
     }
   }
 
