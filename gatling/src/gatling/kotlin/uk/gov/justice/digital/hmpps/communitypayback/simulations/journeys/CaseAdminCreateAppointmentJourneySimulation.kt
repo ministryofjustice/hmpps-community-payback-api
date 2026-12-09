@@ -7,16 +7,11 @@ import uk.gov.justice.digital.hmpps.communitypayback.BaseSimulationBackEndApi
 import uk.gov.justice.digital.hmpps.communitypayback.config.ScenarioConfig
 import uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.JourneySupport.objectMapper
 import uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.JourneySupport.shortPause
-import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentBehaviourDto
-import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentWorkQualityDto
-import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AttendanceDataDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentDto
-import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.util.UUID
-import kotlin.random.Random
 
 /**
  * Case Admin - Create Appointment Journey
@@ -27,11 +22,9 @@ import kotlin.random.Random
  * They all post to the same endpoint, so this follows the 'find a person' route only.
  *
  * Uses the same people and projects as the group session journeys: create-appointment-data.csv has one row
- * per person, built by tools/scripts/generate_loadtest_data.sh. Each appointment is booked on the row's session
- * date, which is in the past and on a day the project runs, so it's within the project's dates and available
- * days even after the project has ended. A past appointment needs an outcome, so each one records 1 minute
- * 'attended - complied', at a random time after the person's 09:00 to 09:01 session appointment and before
- * 17:00 (and, if the date is today, before now: the API rejects an attended outcome on a future appointment).
+ * per person, built by tools/scripts/generate_loadtest_data.sh. Each appointment runs 09:00 to 17:00 on the
+ * row's session date moved forward by whole weeks until it's in the future (so it's still a day the project
+ * runs). The API only allows acceptable absence outcomes on a future appointment, so each one records that.
  */
 class CaseAdminCreateAppointmentJourneySimulation : BaseSimulationBackEndApi() {
 
@@ -54,17 +47,17 @@ class CaseAdminCreateAppointmentJourneySimulation : BaseSimulationBackEndApi() {
   }
 
   companion object {
-    /** After the person's 09:00 to 09:01 session appointment */
-    private val EARLIEST_START: LocalTime = LocalTime.of(9, 1)
+    private val START_TIME: LocalTime = LocalTime.of(9, 0)
+    private val END_TIME: LocalTime = LocalTime.of(17, 0)
 
-    /** So the 1 minute appointment ends by 17:00, when the project's day ends */
-    private val LATEST_START: LocalTime = LocalTime.of(16, 59)
+    /** Acceptable absence - medical */
+    private const val ACCEPTABLE_ABSENCE_OUTCOME_CODE = "AAME"
 
-    private fun randomPastStartTime(date: LocalDate): LocalTime {
-      val latest = if (date == LocalDate.now()) minOf(LATEST_START, LocalTime.now().minusMinutes(2)) else LATEST_START
-      if (latest <= EARLIEST_START) return EARLIEST_START
-      val minutes = Duration.between(EARLIEST_START, latest).toMinutes()
-      return EARLIEST_START.plusMinutes(Random.nextLong(0, minutes + 1)).withSecond(0).withNano(0)
+    /** The row's session date moved forward by whole weeks, so it's still a day the project runs, until it's in the future */
+    private fun futureDate(sessionDate: LocalDate): LocalDate {
+      var date = sessionDate
+      while (!date.isAfter(LocalDate.now())) date = date.plusWeeks(1)
+      return date
     }
 
     private const val FORM_TYPE = "APPOINTMENT_UPDATE_ADMIN"
@@ -106,25 +99,19 @@ class CaseAdminCreateAppointmentJourneySimulation : BaseSimulationBackEndApi() {
       .pause(shortPause)
       // Confirm page
       .exec { session ->
-        val date = LocalDate.parse(session.getString("sessionDate")!!)
-        val startTime = randomPastStartTime(date)
+        val date = futureDate(LocalDate.parse(session.getString("sessionDate")!!))
         val createAppointment = CreateAppointmentDto(
           crn = session.getString("crn")!!,
           deliusEventNumber = session.getString("deliusEventNumber")!!.toInt(),
           allocationId = null,
           projectCode = session.getString("projectCode")!!,
           date = date,
-          startTime = startTime,
-          endTime = startTime.plusMinutes(1),
+          startTime = START_TIME,
+          endTime = END_TIME,
           pickUpLocationCode = null,
           pickUpTime = null,
-          contactOutcomeCode = "ATTC",
-          attendanceData = AttendanceDataDto(
-            hiVisWorn = true,
-            workedIntensively = true,
-            workQuality = AppointmentWorkQualityDto.entries.toTypedArray().random(),
-            behaviour = AppointmentBehaviourDto.entries.toTypedArray().random(),
-          ),
+          contactOutcomeCode = ACCEPTABLE_ABSENCE_OUTCOME_CODE,
+          attendanceData = null,
           supervisorOfficerCode = session.getString("supervisorCode"),
           notes = "Load test appointment ${OffsetDateTime.now()} ${UUID.randomUUID()}",
           alertActive = false,

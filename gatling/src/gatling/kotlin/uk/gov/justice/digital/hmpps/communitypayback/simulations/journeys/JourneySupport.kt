@@ -66,7 +66,7 @@ object JourneySupport {
     deliusVersionToUpdate = appointment.version,
     date = appointment.date,
     startTime = appointment.startTime,
-    endTime = appointment.startTime.plusMinutes(1),
+    endTime = appointment.endTime,
     contactOutcomeCode = ATTENDED_COMPLIED_OUTCOME_CODE,
     attendanceData = AttendanceDataDto(
       hiVisWorn = true,

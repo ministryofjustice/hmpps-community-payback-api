@@ -49,12 +49,12 @@ set -euo pipefail
 # ---------- defaults (you can override via flags) ----------
 ENV_NAME="dev"
 PROVIDER_CODE="N56"
-TEAM_NAME="CPB Automated Test Team"
+TEAM_NAME="CPB Manual Test Team"
 TEAM_CODE=""                               # looked up from TEAM_NAME if empty
 SUPERVISOR_CODE=""                         # the team's unallocated supervisor if empty
 PROJECT_TYPE_GROUP="GROUP"
 PROJECT_PREFIX=""                          # default prefix depends on the project type group
-FROM_DATE=""                               # default: 7 days ago
+FROM_DATE=""                               # default: today
 TO_DATE=""                                 # default: today
 USERNAME="CPBTestCaseAdmin1"
 ETE_PDU_NAME="North Essex"                 # community campus PDU of the load test course completions
@@ -97,18 +97,13 @@ http_json() {
   printf '%s\n' "$body"
 }
 
-# Date arithmetic that works with both macOS (BSD) and Linux (GNU) date
-days_ago() {
-  date -v-"$1"d +%F 2>/dev/null || date -d "$1 days ago" +%F
-}
-
 usage() {
   cat <<EOF
 Usage: generate_loadtest_data.sh [options]
 
 Options:
   --env <name>               Environment (dev, preprod). Default: ${ENV_NAME}
-  --from <YYYY-MM-DD>        First session date to include. Default: 7 days ago
+  --from <YYYY-MM-DD>        First session date to include. Default: today
   --to <YYYY-MM-DD>          Last session date to include. Default: today
   --provider-code <code>     Default: ${PROVIDER_CODE}
   --team-name <name>         Used to look up the team code. Default: "${TEAM_NAME}"
@@ -164,7 +159,7 @@ esac
 have curl || die "curl is required"
 have jq || die "jq is required"
 
-[[ -n "$FROM_DATE" ]] || FROM_DATE="$(days_ago 7)"
+[[ -n "$FROM_DATE" ]] || FROM_DATE="$(date +%F)"
 [[ -n "$TO_DATE" ]] || TO_DATE="$(date +%F)"
 [[ -n "$OUTPUT_DIR" ]] || OUTPUT_DIR="$DEFAULT_OUTPUT_DIR"
 [[ -n "$API_URL" ]] || API_URL="https://community-payback-api-${ENV_NAME}.hmpps.service.justice.gov.uk"
