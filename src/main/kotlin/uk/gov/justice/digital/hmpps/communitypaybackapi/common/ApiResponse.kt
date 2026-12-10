@@ -2,6 +2,7 @@ package uk.gov.justice.digital.hmpps.communitypaybackapi.common
 
 import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.ValidationException
+import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
@@ -44,8 +45,9 @@ sealed interface ApiResponse<T> {
   val hasWarnings: Boolean
     get() = warnings.isNotEmpty()
 
-  fun toResponseEntity(): ApiResponseEntity<T> = ResponseEntity
+  fun toResponseEntity(headersConsumer: (ApiResponse<T>, HttpHeaders) -> Unit = { _, _ -> }): ApiResponseEntity<T> = ResponseEntity
     .status(this.status)
+    .headers { headersConsumer(this, it) }
     .body(this)
 
   data class SuccessResponse<T>(

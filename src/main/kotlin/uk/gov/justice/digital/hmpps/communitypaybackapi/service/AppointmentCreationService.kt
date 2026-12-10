@@ -151,7 +151,7 @@ class AppointmentCreationService(
     val validationResult = createAppointmentValidationService.validate(createAppointment, ctx)
 
     if (validationResult.hasErrors) {
-      throwValidationErrorForAppointmentUpdateCreate(validationResult.errors[0])
+      throw validationErrorForAppointmentUpdateCreate(validationResult.errors[0])
     }
 
     return ValidatedAppointment(

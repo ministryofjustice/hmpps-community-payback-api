@@ -16,6 +16,15 @@ fun <T, R : Throwable> Validated<T>.orThrow(errorFunc: (ValidationResult) -> R) 
   is Validated.Failed -> throw errorFunc(this.result)
   is Validated.Passed -> this
 }
+fun <T> List<Validated<T>>.merge(): Validated<List<T>> {
+  val results = this.fold(ValidationResult.success()) { allResults, validated -> allResults.merge(validated.result) }
+  if (this.any { it is Validated.Failed }) {
+    return Validated.Failed(results)
+  } else {
+    val values = this.mapNotNull { (it as Validated.Passed).value }
+    return Validated.Passed(values, results)
+  }
+}
 
 fun <T : Any, TContext : ValidationContext<T>> T.validate(validator: ValidatorWithContext<T, TContext>, ctx: TContext): Validated<T> {
   val result = validator.validate(this, ctx)
