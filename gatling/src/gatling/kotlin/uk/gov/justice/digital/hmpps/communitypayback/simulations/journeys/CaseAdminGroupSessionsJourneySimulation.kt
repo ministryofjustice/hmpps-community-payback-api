@@ -37,7 +37,7 @@ class CaseAdminGroupSessionsJourneySimulation : BaseSimulationBackEndApi() {
   companion object {
     private const val FORM_TYPE = "APPOINTMENT_UPDATE_ADMIN"
 
-    fun buildScenario(): ChainBuilder = CoreDsl.feed(CoreDsl.csv("data/group-sessions-data.csv").circular())
+    fun buildScenario(slice: Int = 0, slices: Int = 1): ChainBuilder = CoreDsl.feed(JourneySupport.sessionFeeder("data/group-sessions-data.csv", slice, slices))
       .exec(JourneySupport.startJourney())
       .exec(JourneySupport.searchGroupSessions())
       .pause(shortPause)

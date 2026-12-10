@@ -12,8 +12,8 @@ set -euo pipefail
 #   supervisor-group-sessions-data.csv  one row per appointment (supervisor)
 #   group-session-dates-data.csv        one row per session     (bulk update)
 #   create-appointment-data.csv         one row per person      (create appointment): their project and their
-#                                       most recent session date before today, so new appointments are booked
-#                                       in the past, on a day the project runs and within its dates
+#                                       most recent session date before today; the journey moves it forward by
+#                                       whole weeks into the future, so it's still a day the project runs
 #   ete-course-completions-data.csv     one row per unresolved load test course completion (online learning),
 #                                       each given one of the same people, projects and session dates
 #
@@ -273,8 +273,7 @@ if [[ "$PROJECT_TYPE_GROUP" == "INDIVIDUAL" ]]; then
 fi
 
 # One row per person, with their most recent session on each project they're allocated to: before today
-# where there is one (the create appointment journey records an outcome, so the new appointment must be
-# in the past), otherwise today's
+# where there is one (the create appointment journey moves it forward by whole weeks), otherwise today's
 PERSON_CSV="$(jq -r --arg provider "$PROVIDER_CODE" --arg team "$TEAM_CODE" --arg supervisor "$SUPERVISOR_CODE" --arg today "$NOW_DATE" '
   (["providerCode", "teamCode", "projectCode", "sessionDate", "supervisorCode", "crn"] | @csv),
   (group_by([.offender.crn, .projectCode])

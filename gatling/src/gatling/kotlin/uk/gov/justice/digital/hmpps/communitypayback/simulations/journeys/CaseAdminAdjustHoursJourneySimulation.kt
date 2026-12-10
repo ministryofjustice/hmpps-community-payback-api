@@ -45,7 +45,6 @@ class CaseAdminAdjustHoursJourneySimulation : BaseSimulationBackEndApi() {
   companion object {
     private const val FORM_TYPE = "ADJUSTMENT_UPDATE_FORM_TYPE"
 
-    /** NDelius code of the 'Transfer from Another Provider' adjustment reason, as used by the E2E test */
     private const val ADJUSTMENT_REASON_CODE = "TTX"
 
     // The POST records the adjustment against the user in the token, so it needs a token that carries the username
@@ -60,7 +59,7 @@ class CaseAdminAdjustHoursJourneySimulation : BaseSimulationBackEndApi() {
         .check(HttpDsl.status().`is`(200)),
     )
 
-    fun buildScenario(): ChainBuilder = CoreDsl.feed(CoreDsl.csv("data/group-sessions-data.csv").circular())
+    fun buildScenario(slice: Int = 0, slices: Int = 1): ChainBuilder = CoreDsl.feed(JourneySupport.sessionFeeder("data/group-sessions-data.csv", slice, slices))
       .exec(JourneySupport.startJourney())
       // Dashboard -> find a person -> person page
       .exec(JourneySupport.getAdminProviders())
@@ -89,7 +88,7 @@ class CaseAdminAdjustHoursJourneySimulation : BaseSimulationBackEndApi() {
         HttpDsl.http("GET Appointment")
           .get("/admin/projects/#{projectCode}/appointments/#{appointmentId}")
           .check(HttpDsl.status().`is`(200))
-          .check(CoreDsl.jsonPath("$.communityPaybackId").saveAs("communityPaybackId"))
+          .check(CoreDsl.jsonPath("$.communityPaybackId").optional().saveAs("communityPaybackId"))
           .check(CoreDsl.jsonPath("$.date").saveAs("appointmentDate")),
       )
       .exitHereIfFailed()
@@ -100,7 +99,7 @@ class CaseAdminAdjustHoursJourneySimulation : BaseSimulationBackEndApi() {
           minutes = 60,
           adjustmentReasonId = UUID.fromString(session.getString("adjustmentReasonId")!!),
           adjustmentDate = LocalDate.parse(session.getString("appointmentDate")!!),
-          appointmentId = UUID.fromString(session.getString("communityPaybackId")!!),
+          appointmentId = session.getString("communityPaybackId")?.let(UUID::fromString),
         )
         session.set("createAdjustment", objectMapper.writeValueAsString(createAdjustment))
       }

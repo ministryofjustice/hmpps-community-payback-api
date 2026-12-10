@@ -63,7 +63,10 @@ the p95 response time stays low with no errors.
 Each journey in `simulations/journeys` replays the API calls the UIs make for one of their E2E tests.
 They exist to put load on each endpoint, not to cover every scenario: E2E tests that hit the same
 endpoints (for example 'attended' and 'not attended' outcomes) share one journey.
-`CommunityPaybackUserJourneysSimulation` runs them all together.
+`CommunityPaybackUserJourneysSimulation` runs them all together: each journey uses its default load divided by 8, so the
+total NDelius load is about what one journey puts on it (about 4 requests a second). `LOAD_MULTIPLIER`, the other load
+settings and the maximum duration apply to every journey. The journeys that update group session appointments each use
+a different share of the sessions in the feeders, so they never update the same appointments.
 
 | Journey | UI E2E tests | Endpoints it adds |
 |---|---|---|
@@ -77,7 +80,8 @@ endpoints (for example 'attended' and 'not attended' outcomes) share one journey
 | SupervisorGroupSessionJourneySimulation | supervisors UI record_* | common providers/teams/sessions, supervisor session and appointment update |
 
 Journeys that write data: create appointment books a future appointment with no outcome, adjust hours
-adds a 1 minute adjustment, and appointment files deletes the file it uploads.
+adds a 60 minute travel time adjustment each iteration (about 116 hours over a default run, spread across the people in the
+group session feeder), and appointment files deletes the file it uploads.
 
 ## Seed individual placements for load testing
 
@@ -99,9 +103,11 @@ days by default; use `--from` and `--to` to choose another range. Appointments m
 they can be included, so run after 09:00 on the seeding day, or use an earlier appointment date.
 Credentials are read from Kubernetes unless `--token` or client credentials are supplied.
 
-The default GROUP generator mode leaves the individual feeder untouched. The individual placement,
-create appointment, adjustment and file journeys share the individual feeder, so run them separately
-to avoid concurrent writes to the same appointments.
+The default GROUP generator mode leaves the individual feeder untouched. The group sessions, supervisor, bulk update,
+adjust hours and appointment files journeys all use the same appointments (the supervisor feeder is a copy of the group
+sessions one). Run alone they can still reuse an appointment when a feeder loops, but `CommunityPaybackUserJourneysSimulation`
+gives each its own share of the sessions so they don't clash. Running several of the journeys' own simulations at the same time
+does not, so run those separately to avoid concurrent writes to the same appointments.
 
 ## Recreate an E2E test
 

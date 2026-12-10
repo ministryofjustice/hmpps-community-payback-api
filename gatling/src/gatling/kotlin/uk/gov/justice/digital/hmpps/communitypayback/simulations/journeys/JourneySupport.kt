@@ -52,8 +52,19 @@ object JourneySupport {
   private const val ATTENDED_COMPLIED_OUTCOME_CODE = "ATTC"
 
   /**
-   * Builds an update that records the appointment as 'attended - complied' for 1 minute (start time to
-   * start time + 1 minute), so repeated runs only use a minute of the person's requirement each time.
+   * A circular feeder over the rows of [file] whose session (project code and session date) falls in
+   * [slice] of [slices]. Journeys that run together use different slices, so they never update the same
+   * appointments. With the defaults (one slice) every row is used.
+   */
+  fun sessionFeeder(file: String, slice: Int = 0, slices: Int = 1) = CoreDsl.listFeeder(
+    CoreDsl.csv(file).readRecords().filter {
+      Math.floorMod("${it["projectCode"]}|${it["sessionDate"]}".hashCode(), slices) == slice
+    },
+  ).circular()
+
+  /**
+   * Builds an update that records the appointment as 'attended - complied', keeping its start and end
+   * times, and with notes that change on every save.
    *
    * The notes are different on every save. The API skips an update that is logically identical to the
    * last one it sent, so without this many saves would never reach NDelius.

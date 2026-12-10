@@ -51,7 +51,7 @@ class SupervisorGroupSessionJourneySimulation : BaseSimulationBackEndApi(isSuper
         .check(HttpDsl.status().`is`(200)),
     )
 
-    fun buildScenario(): ChainBuilder = CoreDsl.feed(CoreDsl.csv("data/supervisor-group-sessions-data.csv").circular())
+    fun buildScenario(slice: Int = 0, slices: Int = 1): ChainBuilder = CoreDsl.feed(JourneySupport.sessionFeeder("data/supervisor-group-sessions-data.csv", slice, slices))
       .exec(JourneySupport.startJourney())
       // Home page: region and team dropdowns
       .exec(

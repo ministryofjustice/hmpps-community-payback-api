@@ -12,6 +12,8 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Case Admin - Create Appointment Journey
@@ -22,9 +24,10 @@ import java.util.UUID
  * They all post to the same endpoint, so this follows the 'find a person' route only.
  *
  * Uses the same people and projects as the group session journeys: create-appointment-data.csv has one row
- * per person, built by tools/scripts/generate_loadtest_data.sh. Each appointment runs 09:00 to 17:00 on the
+ * per person, built by tools/scripts/generate_loadtest_data.sh. Each appointment is an hour long on the
  * row's session date moved forward by whole weeks until it's in the future (so it's still a day the project
- * runs). The API only allows acceptable absence outcomes on a future appointment, so each one records that.
+ * runs). The feeder loops, so a person's later appointments take later hourly slots (then later weeks) to
+ * avoid overlapping their earlier ones. The API only allows acceptable absence outcomes on a future appointment, so each one records that.
  */
 class CaseAdminCreateAppointmentJourneySimulation : BaseSimulationBackEndApi() {
 
@@ -47,8 +50,12 @@ class CaseAdminCreateAppointmentJourneySimulation : BaseSimulationBackEndApi() {
   }
 
   companion object {
-    private val START_TIME: LocalTime = LocalTime.of(9, 0)
-    private val END_TIME: LocalTime = LocalTime.of(17, 0)
+    private val FIRST_START_TIME: LocalTime = LocalTime.of(9, 0)
+    private const val APPOINTMENT_HOURS = 1L
+    private const val SLOTS_PER_DAY = 8
+
+    /** How many appointments each person on a project has had booked, so the feeder looping never books overlapping ones */
+    private val bookings = ConcurrentHashMap<String, AtomicInteger>()
 
     /** Acceptable absence - medical */
     private const val ACCEPTABLE_ABSENCE_OUTCOME_CODE = "AAME"
@@ -99,15 +106,18 @@ class CaseAdminCreateAppointmentJourneySimulation : BaseSimulationBackEndApi() {
       .pause(shortPause)
       // Confirm page
       .exec { session ->
-        val date = futureDate(LocalDate.parse(session.getString("sessionDate")!!))
+        val booking = bookings.computeIfAbsent("${session.getString("crn")}|${session.getString("projectCode")}") { AtomicInteger() }
+          .getAndIncrement()
+        val date = futureDate(LocalDate.parse(session.getString("sessionDate")!!)).plusWeeks((booking / SLOTS_PER_DAY).toLong())
+        val startTime = FIRST_START_TIME.plusHours((booking % SLOTS_PER_DAY) * APPOINTMENT_HOURS)
         val createAppointment = CreateAppointmentDto(
           crn = session.getString("crn")!!,
           deliusEventNumber = session.getString("deliusEventNumber")!!.toInt(),
           allocationId = null,
           projectCode = session.getString("projectCode")!!,
           date = date,
-          startTime = START_TIME,
-          endTime = END_TIME,
+          startTime = startTime,
+          endTime = startTime.plusHours(APPOINTMENT_HOURS),
           pickUpLocationCode = null,
           pickUpTime = null,
           contactOutcomeCode = ACCEPTABLE_ABSENCE_OUTCOME_CODE,

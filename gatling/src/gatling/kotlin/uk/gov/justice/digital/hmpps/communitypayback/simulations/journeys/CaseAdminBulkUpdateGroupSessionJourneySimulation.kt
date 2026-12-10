@@ -19,7 +19,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentsDt
  * pick everyone in it, step through supervisor / project / outcome and save them in one request.
  *
  * Uses its own feeder with one row per session: the other group session feeders have a row per appointment,
- * so consecutive journeys would land on the same session and conflict (409) with each other.
+ * so consecutive journeys would land on the same session and conflict with each other.
  */
 class CaseAdminBulkUpdateGroupSessionJourneySimulation : BaseSimulationBackEndApi() {
 
@@ -47,7 +47,7 @@ class CaseAdminBulkUpdateGroupSessionJourneySimulation : BaseSimulationBackEndAp
     /** The load test seed data has 4 people per session */
     private const val MAX_PEOPLE_TO_UPDATE = 4
 
-    fun buildScenario(): ChainBuilder = CoreDsl.feed(CoreDsl.csv("data/group-session-dates-data.csv").circular())
+    fun buildScenario(slice: Int = 0, slices: Int = 1): ChainBuilder = CoreDsl.feed(JourneySupport.sessionFeeder("data/group-session-dates-data.csv", slice, slices))
       .exec(JourneySupport.startJourney())
       .exec(JourneySupport.searchGroupSessions())
       .pause(shortPause)
@@ -110,7 +110,9 @@ class CaseAdminBulkUpdateGroupSessionJourneySimulation : BaseSimulationBackEndAp
           .put("/admin/projects/#{projectCode}/appointments/bulk")
           .asJson()
           .body(CoreDsl.StringBody("#{bulkUpdateJson}"))
-          .check(HttpDsl.status().`in`(200, 409)),
+          .check(HttpDsl.status().`is`(200))
+          // A 200 is returned even if some updates failed, so every appointment's result must be SUCCESS
+          .check(CoreDsl.jsonPath("$.results[?(@.result != 'SUCCESS')]").notExists()),
       )
       .pause(shortPause)
       // Redirected back to the session page
