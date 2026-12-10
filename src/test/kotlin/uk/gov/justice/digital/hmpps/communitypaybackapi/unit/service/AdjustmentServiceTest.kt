@@ -18,6 +18,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.ArgumentsProvider
 import org.junit.jupiter.params.provider.ArgumentsSource
+import org.junit.jupiter.params.provider.ValueSource
 import org.junit.jupiter.params.support.ParameterDeclarations
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
@@ -26,6 +27,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.client.CommunityPaybackA
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDAdjustment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDAdjustmentPostResponse
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDAdjustmentReferenceRequest
+import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDAdjustmentRequest
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDAdjustmentResponse
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDAdjustmentType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDNameCode
@@ -50,11 +52,13 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.client.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.valid
+import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.event.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.integration.config.ClockConfiguration
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentEventTrigger
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentIdGenerator
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentIdGenerator.AutomatedAdjustmentProperties
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentIdGenerator.DeleteAdjustmentProperties
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentIdGenerator.ManualAdjustmentProperties
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentValidationService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentValidationService.AdjustmentValidationContext
@@ -62,6 +66,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.DefaultAdjustmen
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.DeleteAdjustmentResult
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.CommunityPaybackSpringEvent.AdjustmentCreatedEvent
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.CommunityPaybackSpringEvent.AdjustmentDeletedEvent
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.CommunityPaybackSpringEvent.NDeliusRollbackRequired
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.SpringEventPublisher
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toNDAdjustmentRequest
@@ -71,6 +76,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.util.Optional
 import java.util.UUID
 import java.util.stream.Stream
 
@@ -457,8 +463,124 @@ class AdjustmentServiceTest {
     private fun importAdjustment() = service.importAdjustment(UNPAID_WORK_DETAILS, adjustment.id)
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = [true, false])
+  fun `rollback preserves a committed adjustment`(committed: Boolean) {
+    val event = AdjustmentCreatedEvent.valid()
+    every { adjustmentEntityRepository.existsById(event.adjustmentEntity.id) } returns committed
+
+    service.rollbackAdjustment(NDeliusRollbackRequired(event))
+
+    verify(exactly = if (committed) 0 else 1) { communityPaybackAndDeliusClient.deleteAdjustment(event.adjustmentEntity.id) }
+  }
+
   @Nested
   inner class CreateAdjustment {
+
+    @BeforeEach
+    fun setUp() {
+      every { adjustmentEntityRepository.findById(any()) } returns Optional.empty()
+    }
+
+    @Test
+    fun `a committed submission is returned before validation or orphan cleanup`() {
+      val request = CreateAdjustmentDto.valid()
+      val existing = AdjustmentEntity(
+        id = UUID.randomUUID(),
+        deliusId = 42L,
+        crn = CRN,
+        deliusEventNumber = EVENT_NUMBER,
+        type = AdjustmentType.POSITIVE,
+        minutes = request.minutes,
+        date = request.adjustmentDate!!,
+        reason = AdjustmentReasonEntity.valid(),
+        appointment = null,
+      )
+      every { adjustmentIdGenerator.generateId(any<ManualAdjustmentProperties>()) } returns existing.id
+      every { adjustmentEntityRepository.findById(existing.id) } returns Optional.of(existing)
+
+      val result = service.createManualAdjustment(UNPAID_WORK_DETAILS, request, USERNAME, "submission")
+
+      assertThat(result).isEqualTo(existing.toDto())
+      verify { communityPaybackAndDeliusClient wasNot Called }
+      verify { adjustmentValidationService wasNot Called }
+      verify { springEventPublisher wasNot Called }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["post", "save"])
+    fun `retry after an upstream or local failure cleans up using the same reference`(failureAt: String) {
+      val request = CreateAdjustmentDto.valid()
+      val generator = DefaultAdjustmentIdGenerator()
+      val reference = generator.generateId(ManualAdjustmentProperties(UNPAID_WORK_DETAILS, request, "submission"))
+      val failure = IllegalStateException("Failed at $failureAt")
+      var failAttempt = true
+      every { adjustmentIdGenerator.generateId(any<ManualAdjustmentProperties>()) } answers { generator.generateId(firstArg<ManualAdjustmentProperties>()) }
+      every { adjustmentValidationService.validate(request, any()) } answers {
+        secondArg<AdjustmentValidationContext>().reason = AdjustmentReasonEntity.valid()
+        ValidationResult.success()
+      }
+      every { communityPaybackAndDeliusClient.postAdjustments(USERNAME, any()) } answers {
+        if (failAttempt && failureAt == "post") throw failure
+        listOf(NDAdjustmentPostResponse(25L))
+      }
+      every { adjustmentEntityRepository.save(any()) } answers {
+        if (failAttempt && failureAt == "save") throw failure
+        firstArg<AdjustmentEntity>()
+      }
+
+      assertThatThrownBy { service.createManualAdjustment(UNPAID_WORK_DETAILS, request, USERNAME, "submission") }
+        .isSameAs(failure)
+      failAttempt = false
+      service.createManualAdjustment(UNPAID_WORK_DETAILS, request, USERNAME, "submission")
+
+      verify(exactly = 2) { communityPaybackAndDeliusClient.deleteAdjustment(reference) }
+      verify(exactly = 2) {
+        communityPaybackAndDeliusClient.postAdjustments(USERNAME, match { it.single().reference == reference })
+      }
+      verifyOrder {
+        communityPaybackAndDeliusClient.deleteAdjustment(reference)
+        adjustmentValidationService.validate(request, any())
+        communityPaybackAndDeliusClient.postAdjustments(USERNAME, any())
+        communityPaybackAndDeliusClient.deleteAdjustment(reference)
+        adjustmentValidationService.validate(request, any())
+        communityPaybackAndDeliusClient.postAdjustments(USERNAME, any())
+      }
+      verify(exactly = 1) { springEventPublisher.publishEvent(match<AdjustmentCreatedEvent> { it.adjustmentEntity.id == reference }) }
+    }
+
+    @Test
+    fun `identical manual adjustments are sent to Delius with distinct references`() {
+      val reason = AdjustmentReasonEntity.valid()
+      val request = CreateAdjustmentDto.valid().copy(adjustmentReasonId = reason.id)
+      val generator = DefaultAdjustmentIdGenerator()
+      val references = mutableListOf<UUID>()
+
+      every { adjustmentIdGenerator.generateId(any<ManualAdjustmentProperties>()) } answers { generator.generateId(firstArg<ManualAdjustmentProperties>()) }
+      every { adjustmentValidationService.validate(request, any()) } answers {
+        val ctx = it.invocation.args[1] as AdjustmentValidationContext
+        ctx.reason = reason
+        ValidationResult.success()
+      }
+      every { communityPaybackAndDeliusClient.postAdjustments(USERNAME, any()) } answers {
+        references.add(secondArg<List<NDAdjustmentRequest>>().single().reference)
+        listOf(NDAdjustmentPostResponse(references.size.toLong()))
+      }
+      every { adjustmentEntityRepository.save(any()) } returnsArgument 0
+
+      repeat(2) {
+        service.createManualAdjustment(UNPAID_WORK_DETAILS, request, USERNAME, "submission-$it")
+      }
+
+      assertThat(references).hasSize(2).doesNotHaveDuplicates()
+      references.forEach { reference ->
+        verify(exactly = 1) { communityPaybackAndDeliusClient.deleteAdjustment(reference) }
+        verify(exactly = 1) { adjustmentEntityRepository.save(match<AdjustmentEntity> { it.id == reference }) }
+        verify(exactly = 1) {
+          springEventPublisher.publishEvent(match<AdjustmentCreatedEvent> { it.adjustmentEntity.id == reference })
+        }
+      }
+    }
 
     @Test
     fun success() {
@@ -474,7 +596,7 @@ class AdjustmentServiceTest {
         adjustmentDate = dateOfAdjustment,
       )
 
-      every { adjustmentIdGenerator.generateId(request) } returns id
+      every { adjustmentIdGenerator.generateId(ManualAdjustmentProperties(UNPAID_WORK_DETAILS, request, "submission")) } returns id
 
       every {
         adjustmentValidationService.validate(request, any())
@@ -517,7 +639,8 @@ class AdjustmentServiceTest {
       )
       every { adjustmentEntityRepository.save(adjustment) } returns adjustment
 
-      service.createAdjustment(
+      service.createManualAdjustment(
+        idempotencyKey = "submission",
         upwDetailsId = UNPAID_WORK_DETAILS,
         createAdjustment = request,
         username = USERNAME,
@@ -629,7 +752,7 @@ class AdjustmentServiceTest {
           },
         )
       }
-      verify(exactly = 0) { adjustmentIdGenerator.generateId(any<CreateAdjustmentDto>()) }
+      verify(exactly = 0) { adjustmentIdGenerator.generateId(any<ManualAdjustmentProperties>()) }
     }
 
     @Test
@@ -690,6 +813,18 @@ class AdjustmentServiceTest {
       triggerType = "AUTOMATED_TRAVEL_TIME",
       previousCreations = 0,
     )
+
+    @Test
+    fun `manual references are stable across retries and scoped to the submission and sentence`() {
+      val manual = ManualAdjustmentProperties(UNPAID_WORK_DETAILS, CreateAdjustmentDto.valid(), "submission")
+      val reference = generator.generateId(manual)
+
+      assertThat(generator.generateId(manual.copy(request = manual.request.copy()))).isEqualTo(reference)
+      assertThat(generator.generateId(manual.copy(idempotencyKey = "another submission"))).isNotEqualTo(reference)
+      assertThat(generator.generateId(manual.copy(upwDetailsId = UNPAID_WORK_DETAILS.copy(crn = "OTHER")))).isNotEqualTo(reference)
+      assertThat(generator.generateId(manual.copy(upwDetailsId = UNPAID_WORK_DETAILS.copy(deliusEventNumber = EVENT_NUMBER + 1)))).isNotEqualTo(reference)
+      assertThat(generator.generateId(manual.copy(request = manual.request.copy(minutes = manual.request.minutes + 1)))).isNotEqualTo(reference)
+    }
 
     @Test
     fun `automated adjustment ids are repeatable for the same properties`() {
