@@ -501,7 +501,7 @@ class AdjustmentServiceTest {
 
       val result = service.createManualAdjustment(UNPAID_WORK_DETAILS, request, USERNAME, "submission")
 
-      assertThat(result).isEqualTo(existing.toDto())
+      assertThat(result.value).isEqualTo(existing.toDto())
       verify { communityPaybackAndDeliusClient wasNot Called }
       verify { adjustmentValidationService wasNot Called }
       verify { springEventPublisher wasNot Called }

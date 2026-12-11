@@ -253,7 +253,7 @@ class AdminAdjustmentIT : IntegrationTestBase() {
       // Bypass the HTTP result cache to verify replay after cache expiry or loss.
       val replay = adjustmentService.createManualAdjustment(UnpaidWorkDetailsIdDto(CRN, DELIUS_EVENT_NUMBER), request, "theusername", firstKey)
 
-      assertThat(replay.id).isEqualTo(firstReference)
+      assertThat(replay.value?.id).isEqualTo(firstReference)
       assertThat(adjustmentEntityRepository.findByIdOrNull(firstReference)?.deliusId).isEqualTo(25L)
       assertThat(adjustmentEntityRepository.findByIdOrNull(secondReference)?.deliusId).isEqualTo(26L)
       CommunityPaybackAndDeliusMockServer.verifyPostAdjustment("theusername", count = 2)
