@@ -3,11 +3,11 @@ import java.net.Socket
 
 plugins {
   id("uk.gov.justice.hmpps.gradle-spring-boot") version "11.1.2"
-  kotlin("plugin.spring") version "2.4.21"
-  kotlin("plugin.jpa") version "2.4.21"
-  id("dev.detekt") version "2.0.0-alpha.6"
+  kotlin("plugin.spring") version "2.5.0"
+  kotlin("plugin.jpa") version "2.5.0"
+  id("dev.detekt") version "2.0.0-alpha.7"
   jacoco
-  id("io.sentry.jvm.gradle") version "6.27.0"
+  id("io.sentry.jvm.gradle") version "6.28.0"
 }
 
 configurations {
@@ -26,7 +26,7 @@ dependencies {
   implementation("org.springframework.boot:spring-boot-starter-webflux")
   implementation("org.springframework.boot:spring-boot-starter-webclient")
   // Springdoc 3.2.1 uses Swagger Core 3, which is incompatible with swagger-parser 2.x used by OpenApiDocsIT.
-  implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0")
+  implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1")
   implementation("org.springframework.boot:spring-boot-starter-data-jpa")
   implementation("org.springframework.boot:spring-boot-starter-hateoas")
   implementation("org.springframework.boot:spring-boot-starter-cache")
@@ -52,11 +52,11 @@ dependencies {
   testImplementation("org.testcontainers:testcontainers-localstack:2.0.5")
   testImplementation("org.testcontainers:testcontainers-postgresql:2.0.5")
   testImplementation("com.redis:testcontainers-redis:3.0.1")
-  testImplementation("org.awaitility:awaitility-kotlin:4.3.0")
+  testImplementation("org.awaitility:awaitility-kotlin:4.4.0")
   testImplementation("org.wiremock.integrations:wiremock-spring-boot:4.4.3")
-  testImplementation("io.mockk:mockk:1.14.12")
+  testImplementation("io.mockk:mockk:1.14.13")
   testImplementation("com.lemonappdev:konsist:0.18.1")
-  testImplementation("uk.gov.justice.service.hmpps:hmpps-subject-access-request-test-support:2.10.0")
+  testImplementation("uk.gov.justice.service.hmpps:hmpps-subject-access-request-test-support:2.11.0")
   testImplementation("org.zalando:logbook-spring-boot-starter:4.2.0")
   testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
 
