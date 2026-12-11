@@ -675,6 +675,7 @@ data class NDMainOffence(
 
 data class NDRequirementSubType(
   val subType: NDCodeDescription?,
+  val requiredMinutes: Long? = null,
 ) {
   companion object
 }
