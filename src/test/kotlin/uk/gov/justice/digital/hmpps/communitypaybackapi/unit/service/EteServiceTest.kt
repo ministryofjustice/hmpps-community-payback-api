@@ -8,6 +8,7 @@ import io.mockk.slot
 import io.mockk.verify
 import io.mockk.verifyOrder
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
@@ -25,9 +26,17 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionCred
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionDontCreditTimeDetailsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionTypeDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreatedAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.EteCourseCompletionShowCourseFailuresDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.OffenderDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectTypeDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectTypeGroupDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsIdDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.BadRequestException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.ConflictException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventTriggerType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionDraftResolutionEntity
@@ -38,6 +47,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompleti
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventResolutionEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventResolutionRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.valid
+import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.validFull
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.listener.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.listener.EducationCourseCompletionMessage
@@ -46,6 +56,8 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ContextService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.CourseCompletionAutoResolutionService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.EteService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.EteValidationService
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.OffenderService
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ProjectService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.SpringEventPublisher
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.EteMappers
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toDto
@@ -81,6 +93,12 @@ class EteServiceTest {
   @RelaxedMockK
   lateinit var courseCompletionAutoResolutionService: CourseCompletionAutoResolutionService
 
+  @RelaxedMockK
+  lateinit var offenderService: OffenderService
+
+  @RelaxedMockK
+  lateinit var projectService: ProjectService
+
   private lateinit var eteService: EteService
 
   @BeforeEach
@@ -98,6 +116,8 @@ class EteServiceTest {
     contextService,
     springEventPublisher,
     courseCompletionAutoResolutionService,
+    offenderService = offenderService,
+    projectService = projectService,
     courseCompletionAutoResolutionEnabled = false,
   )
 
@@ -125,6 +145,26 @@ class EteServiceTest {
       every { eteCourseCompletionEventEntityRepository.findAllWithFilters(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns PageImpl(listOf(event))
       every { eteValidationService.validate(any(), any()) } returns ValidationResult.success()
       every { eteCourseCompletionEventResolutionRepository.save(capture(saved)) } answers { firstArg() }
+      setUpRemainingTime(remainingRequirementMinutes = 18000, remainingEteMinutes = 5400, projectTypeGroup = ProjectTypeGroupDto.ETE)
+    }
+
+    // an appointment for the same person and event as the resolution
+    private fun existingAppointment() = AppointmentDto.valid().copy(
+      offender = OffenderDto.validFull().copy(crn = resolution.crn!!),
+      deliusEventNumber = details.deliusEventNumber,
+    )
+
+    private fun setUpRemainingTime(remainingRequirementMinutes: Long, remainingEteMinutes: Long, projectTypeGroup: ProjectTypeGroupDto) {
+      every { offenderService.getUnpaidWorkDetails(UnpaidWorkDetailsIdDto(resolution.crn!!, details.deliusEventNumber)) } returns
+        UnpaidWorkDetailsDto.valid().copy(
+          requiredMinutes = remainingRequirementMinutes + 600,
+          adjustments = 0,
+          completedMinutes = 600,
+          remainingEteMinutes = remainingEteMinutes,
+        )
+      every { projectService.getProject(details.projectCode) } returns ProjectDto.valid().copy(
+        projectType = ProjectTypeDto.valid().copy(group = projectTypeGroup),
+      )
     }
 
     @Test
@@ -183,7 +223,7 @@ class EteServiceTest {
 
     @Test
     fun `credits 25 hours by updating an existing appointment and creating another on the same date`() {
-      val existing = AppointmentDto.valid()
+      val existing = existingAppointment()
       every { appointmentService.getAppointment(any()) } returns existing
       val batch = slot<CreateAppointmentsDto>()
       every { appointmentService.createAppointmentsForProject(capture(batch), any()) } returns listOf(
@@ -217,11 +257,166 @@ class EteServiceTest {
       verify(exactly = 1) {
         appointmentService.createAppointmentsForProject(any(), match { it.triggeredBy == saved.captured.id.toString() })
       }
+      verify(exactly = 0) { appointmentService.deleteCreatedAppointments(any()) }
       assertThat(saved.captured.minutesCredited).isEqualTo(1500L)
       assertThat(saved.captured.deliusAppointmentId).isEqualTo(123L)
       assertThat(saved.captured.deliusAppointmentIds).containsExactly(123L, 456L)
       assertThat(saved.captured.deliusAppointmentCreated).isFalse()
       assertThat(saved.captured.notes).isEqualTo(details.notes)
+    }
+
+    @Test
+    fun `deletes the appointments it created if updating the existing appointment fails`() {
+      every { appointmentService.getAppointment(any()) } returns existingAppointment()
+      val created = listOf(CreatedAppointmentDto(UUID.randomUUID(), 456L))
+      every { appointmentService.createAppointmentsForProject(any(), any()) } returns created
+      val updateFailure = ConflictException("Appointment has been updated by someone else")
+      every { appointmentService.updateAppointment(any(), any(), any()) } throws updateFailure
+
+      assertThatThrownBy { eteService.recordCourseCompletionResolution(event.id, updateResolution) }.isSameAs(updateFailure)
+
+      verifyOrder {
+        appointmentService.createAppointmentsForProject(any(), any())
+        appointmentService.updateAppointment(any(), any(), any())
+        appointmentService.deleteCreatedAppointments(created)
+      }
+      verify(exactly = 0) { eteCourseCompletionEventResolutionRepository.save(any<EteCourseCompletionEventResolutionEntity>()) }
+    }
+
+    @Test
+    fun `rejects a split credit that exceeds the remaining requirement time, before creating anything`() {
+      setUpRemainingTime(remainingRequirementMinutes = 1499, remainingEteMinutes = 5400, projectTypeGroup = ProjectTypeGroupDto.ETE)
+
+      assertThatThrownBy { eteService.recordCourseCompletionResolution(event.id, resolution) }
+        .isInstanceOf(BadRequestException::class.java)
+        .hasMessage("Minutes to credit (1500) exceeds the remaining requirement time (1499 minutes)")
+
+      verify(exactly = 1) { appointmentService.deleteOrphanedAppointments(any()) }
+      verify(exactly = 0) {
+        appointmentService.createAppointmentsForProject(any(), any())
+        appointmentService.updateAppointment(any(), any(), any())
+      }
+    }
+
+    @Test
+    fun `rejects a split credit that exceeds the whole requirement, before splitting or writing to NDelius`() {
+      every { offenderService.getUnpaidWorkDetails(any()) } returns UnpaidWorkDetailsDto.valid().copy(
+        requiredMinutes = 1400,
+        adjustments = 99,
+        completedMinutes = 0,
+        remainingEteMinutes = 5400,
+      )
+
+      assertThatThrownBy { eteService.recordCourseCompletionResolution(event.id, resolution) }
+        .isInstanceOf(BadRequestException::class.java)
+        .hasMessage("Minutes to credit (1500) exceeds the total requirement time (1499 minutes)")
+
+      verify(exactly = 0) {
+        appointmentService.deleteOrphanedAppointments(any())
+        appointmentService.createAppointmentsForProject(any(), any())
+      }
+    }
+
+    @Test
+    fun `removes appointments left by an earlier failed attempt before checking the remaining time`() {
+      // 2,520 minutes remain, but an earlier attempt's 1,500 minutes are still counted in NDelius until removed
+      val beforeRemoval = UnpaidWorkDetailsDto.valid().copy(requiredMinutes = 3120, adjustments = 0, completedMinutes = 2100, remainingEteMinutes = 1020)
+      val afterRemoval = beforeRemoval.copy(completedMinutes = 600, remainingEteMinutes = 2520)
+      every { offenderService.getUnpaidWorkDetails(any()) } returnsMany listOf(beforeRemoval, afterRemoval)
+      val orphans = slot<List<CreateAppointmentDto>>()
+      every { appointmentService.deleteOrphanedAppointments(capture(orphans)) } returns Unit
+      val batch = slot<CreateAppointmentsDto>()
+      every { appointmentService.createAppointmentsForProject(capture(batch), any()) } returns listOf(
+        CreatedAppointmentDto(UUID.randomUUID(), 456L),
+        CreatedAppointmentDto(UUID.randomUUID(), 789L),
+      )
+
+      eteService.recordCourseCompletionResolution(event.id, resolution)
+
+      verifyOrder {
+        offenderService.getUnpaidWorkDetails(any())
+        appointmentService.deleteOrphanedAppointments(any())
+        offenderService.getUnpaidWorkDetails(any())
+        appointmentService.createAppointmentsForProject(any(), any())
+      }
+      assertThat(orphans.captured).isEqualTo(batch.captured.appointments)
+      assertThat(saved.captured.deliusAppointmentIds).containsExactly(456L, 789L)
+    }
+
+    @Test
+    fun `when updating, removes only the appointments it would create`() {
+      every { appointmentService.getAppointment(any()) } returns existingAppointment()
+      val orphans = slot<List<CreateAppointmentDto>>()
+      every { appointmentService.deleteOrphanedAppointments(capture(orphans)) } returns Unit
+      every { appointmentService.createAppointmentsForProject(any(), any()) } returns listOf(CreatedAppointmentDto(UUID.randomUUID(), 456L))
+
+      eteService.recordCourseCompletionResolution(event.id, updateResolution)
+
+      assertThat(orphans.captured).hasSize(1)
+      assertThat(orphans.captured.single().notes).contains("Course completion appointment 2 of 2")
+    }
+
+    @Test
+    fun `does not check the remaining time or remove appointments when the credit is not split`() {
+      every { appointmentService.createAppointmentsForProject(any(), any()) } returns listOf(CreatedAppointmentDto(UUID.randomUUID(), 456L))
+
+      eteService.recordCourseCompletionResolution(event.id, resolution.copy(creditTimeDetails = details.copy(minutesToCredit = 90)))
+
+      verify(exactly = 0) {
+        offenderService.getUnpaidWorkDetails(any())
+        appointmentService.deleteOrphanedAppointments(any())
+      }
+      verify(exactly = 1) { appointmentService.createAppointmentsForProject(any(), any()) }
+    }
+
+    @Test
+    fun `rejects a split credit that exceeds the remaining ETE time on an ETE project, before creating anything`() {
+      setUpRemainingTime(remainingRequirementMinutes = 18000, remainingEteMinutes = 1499, projectTypeGroup = ProjectTypeGroupDto.ETE)
+
+      assertThatThrownBy { eteService.recordCourseCompletionResolution(event.id, resolution) }
+        .isInstanceOf(BadRequestException::class.java)
+        .hasMessage("Minutes to credit (1500) exceeds the remaining ETE time (1499 minutes)")
+
+      verify(exactly = 0) { appointmentService.createAppointmentsForProject(any(), any()) }
+    }
+
+    @Test
+    fun `does not check the remaining ETE time on a project that is not ETE`() {
+      setUpRemainingTime(remainingRequirementMinutes = 18000, remainingEteMinutes = 0, projectTypeGroup = ProjectTypeGroupDto.GROUP)
+      every { appointmentService.createAppointmentsForProject(any(), any()) } returns listOf(
+        CreatedAppointmentDto(UUID.randomUUID(), 456L),
+        CreatedAppointmentDto(UUID.randomUUID(), 789L),
+      )
+
+      eteService.recordCourseCompletionResolution(event.id, resolution)
+
+      verify(exactly = 1) { appointmentService.createAppointmentsForProject(any(), any()) }
+    }
+
+    @Test
+    fun `time already credited to the appointment being updated counts towards the remaining time`() {
+      setUpRemainingTime(remainingRequirementMinutes = 1000, remainingEteMinutes = 1000, projectTypeGroup = ProjectTypeGroupDto.ETE)
+      every { appointmentService.getAppointment(any()) } returns existingAppointment().copy(minutesCredited = 500)
+      every { appointmentService.createAppointmentsForProject(any(), any()) } returns listOf(CreatedAppointmentDto(UUID.randomUUID(), 456L))
+
+      eteService.recordCourseCompletionResolution(event.id, updateResolution)
+
+      verify(exactly = 1) { appointmentService.updateAppointment(any(), any(), any()) }
+    }
+
+    @Test
+    fun `rejects updating an appointment for a different person or event, before creating anything`() {
+      val otherPersonsAppointment = existingAppointment().copy(offender = OffenderDto.validFull().copy(crn = "X999999"))
+      every { appointmentService.getAppointment(any()) } returns otherPersonsAppointment
+
+      assertThatThrownBy { eteService.recordCourseCompletionResolution(event.id, updateResolution) }
+        .isInstanceOf(BadRequestException::class.java)
+        .hasMessage("Appointment ${otherPersonsAppointment.id} does not belong to CRN '${resolution.crn}', event ${details.deliusEventNumber}")
+
+      verify(exactly = 0) {
+        appointmentService.createAppointmentsForProject(any(), any())
+        appointmentService.updateAppointment(any(), any(), any())
+      }
     }
   }
 
@@ -257,6 +452,8 @@ class EteServiceTest {
         contextService,
         springEventPublisher,
         courseCompletionAutoResolutionService,
+        offenderService = offenderService,
+        projectService = projectService,
         courseCompletionAutoResolutionEnabled = true,
       )
 
@@ -282,6 +479,8 @@ class EteServiceTest {
         contextService,
         springEventPublisher,
         courseCompletionAutoResolutionService,
+        offenderService = offenderService,
+        projectService = projectService,
         courseCompletionAutoResolutionEnabled = true,
       )
 
@@ -316,6 +515,8 @@ class EteServiceTest {
         contextService,
         springEventPublisher,
         courseCompletionAutoResolutionService = io.mockk.mockk(),
+        offenderService = offenderService,
+        projectService = projectService,
         courseCompletionAutoResolutionEnabled = false,
       )
 
@@ -736,6 +937,8 @@ class EteServiceTest {
         contextService,
         springEventPublisher,
         courseCompletionAutoResolutionService,
+        offenderService = offenderService,
+        projectService = projectService,
         courseCompletionAutoResolutionEnabled = false,
         lockTimeout = Duration.ofMillis(1500),
       )
@@ -757,6 +960,8 @@ class EteServiceTest {
           contextService,
           springEventPublisher,
           courseCompletionAutoResolutionService,
+          offenderService = offenderService,
+          projectService = projectService,
           courseCompletionAutoResolutionEnabled = false,
           lockTimeout = Duration.ZERO,
         )

@@ -36,7 +36,11 @@ class AppointmentUpdateService(
     val appointmentEntity = appointmentRetrievalService.getOrCreateAppointmentEntity(existingAppointment)
 
     val updateEventDetails = AppointmentUpdatedEvent(
-      updateDto = validatedUpdate,
+      updateDto = validatedUpdate.dto,
+      project = validatedUpdate.project,
+      pickUpLocation = validatedUpdate.pickUpLocation,
+      contactOutcome = validatedUpdate.contactOutcome,
+      minutesToCredit = validatedUpdate.minutesToCredit,
       appointmentEntity = appointmentEntity,
       existingAppointment = existingAppointment,
       trigger = trigger,
@@ -61,7 +65,7 @@ class AppointmentUpdateService(
     val validationResult = updateAppointmentValidationService.validate(update, ctx)
 
     if (validationResult.hasErrors) {
-      throwValidationErrorForAppointmentUpdateCreate(validationResult.errors[0])
+      throw validationErrorForAppointmentUpdateCreate(validationResult.errors[0])
     }
 
     return ValidatedAppointment(

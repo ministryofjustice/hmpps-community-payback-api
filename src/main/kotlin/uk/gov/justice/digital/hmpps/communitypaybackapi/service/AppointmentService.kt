@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentsDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreatedAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.DeliusAppointmentIdDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectTypeGroupDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentDto
@@ -28,6 +29,14 @@ class AppointmentService(
     appointments: CreateAppointmentsDto,
     trigger: AppointmentEventTrigger,
   ) = appointmentCreationService.createAppointmentsForProject(appointments, trigger)
+
+  fun deleteOrphanedAppointments(
+    appointments: List<CreateAppointmentDto>,
+  ) = appointmentCreationService.deleteOrphanedAppointments(appointments)
+
+  fun deleteCreatedAppointments(
+    appointments: List<CreatedAppointmentDto>,
+  ) = appointmentCreationService.deleteCreatedAppointments(appointments)
 
   fun getAppointment(
     id: DeliusAppointmentIdDto,

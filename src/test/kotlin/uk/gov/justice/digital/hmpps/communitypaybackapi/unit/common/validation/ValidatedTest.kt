@@ -19,6 +19,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Valida
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResultItem
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Validator
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.map
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.merge
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.orThrow
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.validate
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AdjustmentDto
@@ -99,6 +100,89 @@ class ValidatedTest {
       val exception = assertThrows<RuntimeException> { validated.orThrow { RuntimeException("bang") } }
 
       assertThat(exception.message).isEqualTo("bang")
+    }
+  }
+
+  @Nested
+  inner class Merge {
+    @Test
+    fun `an empty list is merged into a Passed variant with an empty list as the value`() {
+      val list = emptyList<Validated<AdjustmentDto>>()
+
+      val result = list.merge()
+
+      assertThat(result).isInstanceOf(Validated.Passed::class.java)
+      assertThat(result).isNotNull
+      assertThat(result.value).isEmpty()
+    }
+
+    @Test
+    fun `a list containing a Failed variant is merged into a Failed variant with all results`() {
+      val expectedWarning1 = ValidationResultItem("$.amount", "AMOUNT_DURATION", emptyMap())
+      val expectedWarning2 = ValidationResultItem("$.date", "DATE_IS_IN_PAST", emptyMap())
+      val expectedError = ValidationResultItem("$.reasonCode", "UNKNOWN_REASON_CODE", emptyMap())
+
+      val list = listOf(
+        Validated.Passed(
+          AdjustmentDto.valid(),
+          ValidationResult(
+            emptyList(),
+            listOf(expectedWarning1),
+          ),
+        ),
+        Validated.Failed(
+          ValidationResult(
+            listOf(expectedError),
+            emptyList(),
+          ),
+        ),
+        Validated.Passed(
+          AdjustmentDto.valid(),
+          ValidationResult(
+            emptyList(),
+            listOf(expectedWarning2),
+          ),
+        ),
+      )
+
+      val result = list.merge()
+
+      assertThat(result).isInstanceOf(Validated.Failed::class.java)
+      assertThat(result).isNotNull
+      assertThat(result.result).hasWarnings(listOf(expectedWarning1, expectedWarning2))
+      assertThat(result.result).hasErrors(listOf(expectedError))
+    }
+
+    @Test
+    fun `a list containing all Passed variants is merged into a Passed variant with all values and all results`() {
+      val expectedWarning1 = ValidationResultItem("$.amount", "AMOUNT_DURATION", emptyMap())
+      val expectedWarning2 = ValidationResultItem("$.date", "DATE_IS_IN_PAST", emptyMap())
+
+      val expectedAdjustment1 = AdjustmentDto.valid()
+      val expectedAdjustment2 = AdjustmentDto.valid()
+
+      val list = listOf(
+        Validated.Passed(
+          expectedAdjustment1,
+          ValidationResult(
+            emptyList(),
+            listOf(expectedWarning1),
+          ),
+        ),
+        Validated.Passed(
+          expectedAdjustment2,
+          ValidationResult(
+            emptyList(),
+            listOf(expectedWarning2),
+          ),
+        ),
+      )
+
+      val result = list.merge()
+      assertThat(result).isInstanceOf(Validated.Passed::class.java)
+      assertThat(result.value).isEqualTo(listOf(expectedAdjustment1, expectedAdjustment2))
+      assertThat(result.result).hasWarnings(listOf(expectedWarning1, expectedWarning2))
+      assertThat(result.result).hasNoErrors()
     }
   }
 

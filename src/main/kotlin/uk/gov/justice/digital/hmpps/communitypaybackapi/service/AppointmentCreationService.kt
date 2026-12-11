@@ -1,6 +1,7 @@
 package uk.gov.justice.digital.hmpps.communitypaybackapi.service
 
 import jakarta.transaction.Transactional
+import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.web.reactive.function.client.WebClientResponseException
@@ -29,6 +30,10 @@ class AppointmentCreationService(
   private val springEventPublisher: SpringEventPublisher,
   private val appointmentIdGenerator: AppointmentIdGenerator,
 ) {
+
+  private companion object {
+    val log = LoggerFactory.getLogger(AppointmentCreationService::class.java)
+  }
 
   @Transactional
   fun createAppointment(
@@ -91,7 +96,11 @@ class AppointmentCreationService(
     appointmentsToCreate.forEach { appointmentToCreate ->
       springEventPublisher.publishEvent(
         CommunityPaybackSpringEvent.AppointmentCreatedEvent(
-          createDto = appointmentToCreate.validatedAppointment,
+          createDto = appointmentToCreate.validatedAppointment.dto,
+          project = appointmentToCreate.validatedAppointment.project,
+          pickUpLocation = appointmentToCreate.validatedAppointment.pickUpLocation,
+          contactOutcome = appointmentToCreate.validatedAppointment.contactOutcome,
+          minutesToCredit = appointmentToCreate.validatedAppointment.minutesToCredit,
           appointmentEntity = appointmentEntities.first { it.id == appointmentToCreate.id },
           trigger = trigger,
         ),
@@ -99,6 +108,31 @@ class AppointmentCreationService(
     }
 
     return creationResponse.map { it.toDto() }
+  }
+
+  /**
+   * Best-effort removal from NDelius of appointments created earlier in a request that then failed.
+   * Our own records are removed by the transaction rollback; NDelius' are not.
+   * Failures are logged rather than thrown so the original error is the one reported.
+   */
+  @Suppress("TooGenericExceptionCaught")
+  fun deleteCreatedAppointments(appointments: List<CreatedAppointmentDto>) {
+    appointments.forEach {
+      try {
+        deleteOrphanedAppointmentIfExists(it.id)
+      } catch (e: Exception) {
+        log.error("Failed to delete appointment {} (NDelius ID {}) from NDelius after a failed request", it.id, it.deliusId, e)
+      }
+    }
+  }
+
+  /**
+   * Deletes appointments left in NDelius by an earlier, failed attempt at creating these appointments (see ADR 0005).
+   * Appointment IDs are derived from the create request, so only appointments from an identical request can match.
+   * [createAppointmentsForProject] does this too, but it validates each appointment first.
+   */
+  fun deleteOrphanedAppointments(appointments: List<CreateAppointmentDto>) {
+    appointments.forEach { deleteOrphanedAppointmentIfExists(appointmentIdGenerator.generateId(it)) }
   }
 
   private fun deleteOrphanedAppointmentIfExists(reference: UUID) {
@@ -117,7 +151,7 @@ class AppointmentCreationService(
     val validationResult = createAppointmentValidationService.validate(createAppointment, ctx)
 
     if (validationResult.hasErrors) {
-      throwValidationErrorForAppointmentUpdateCreate(validationResult.errors[0])
+      throw validationErrorForAppointmentUpdateCreate(validationResult.errors[0])
     }
 
     return ValidatedAppointment(
