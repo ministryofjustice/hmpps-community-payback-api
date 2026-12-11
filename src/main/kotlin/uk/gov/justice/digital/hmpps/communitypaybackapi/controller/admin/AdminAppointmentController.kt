@@ -13,8 +13,8 @@ import org.springframework.data.domain.Pageable
 import org.springframework.data.domain.Sort
 import org.springframework.data.web.PageableDefault
 import org.springframework.format.annotation.DateTimeFormat
+import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
-import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.util.UriComponentsBuilder
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ApiResponseEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ErrorResponse
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.badRequest
 import uk.gov.justice.digital.hmpps.communitypaybackapi.controller.internal.notFound
@@ -42,6 +43,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentServi
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ContextService
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ApiResponse as ApiResponseBody
 
 @AdminUiController
 @RequestMapping(
@@ -123,7 +125,7 @@ class AdminAppointmentController(
     @PathVariable projectCode: String,
     @PathVariable deliusAppointmentId: Long,
     @RequestBody update: UpdateAppointmentDto,
-  ) {
+  ): ApiResponseEntity<Unit> {
     if (update.deliusId != deliusAppointmentId) {
       badRequest("ID in URL should match ID in payload")
     }
@@ -131,7 +133,7 @@ class AdminAppointmentController(
     val id = DeliusAppointmentIdDto(projectCode, update.deliusId)
     val existingAppointment = appointmentService.getAppointment(id) ?: notFound("Appointment", id)
 
-    appointmentService.updateAppointment(
+    val updatedAppointment = appointmentService.updateAppointment(
       existingAppointment = existingAppointment,
       update = update,
       trigger = AppointmentEventTrigger(
@@ -140,6 +142,8 @@ class AdminAppointmentController(
         triggeredBy = contextService.getUserName(),
       ),
     )
+
+    return ApiResponseBody.fromValidated(updatedAppointment).toResponseEntity()
   }
 
   @PostMapping(
@@ -166,7 +170,7 @@ class AdminAppointmentController(
   )
   fun createAppointment(
     @RequestBody createAppointment: CreateAppointmentDto,
-  ): ResponseEntity<CreatedAppointmentDto> {
+  ): ApiResponseEntity<CreatedAppointmentDto> {
     val createdAppointment = appointmentService.createAppointment(
       createAppointment,
       AppointmentEventTrigger(
@@ -176,15 +180,17 @@ class AdminAppointmentController(
       ),
     )
 
-    val location = UriComponentsBuilder
-      .fromPath("/admin/projects/{projectCode}/appointments/{appointmentId}")
-      .buildAndExpand(createAppointment.projectCode, createdAppointment.deliusId)
-      .encode()
-      .toUri()
+    return ApiResponseBody.fromValidated(createdAppointment, HttpStatus.CREATED).toResponseEntity { response, headers ->
+      response.content?.let {
+        val location = UriComponentsBuilder
+          .fromPath("/admin/projects/{projectCode}/appointments/{appointmentId}")
+          .buildAndExpand(createAppointment.projectCode, it.deliusId)
+          .encode()
+          .toUri()
 
-    return ResponseEntity
-      .created(location)
-      .body(createdAppointment)
+        headers.location = location
+      }
+    }
   }
 
   @GetMapping(

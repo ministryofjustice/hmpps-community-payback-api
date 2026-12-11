@@ -239,7 +239,7 @@ abstract class AppointmentValidationService<T : AppointmentCommandDto, TContext 
       assume { _, ctx -> ctx.unpaidWorkDetails != null }
       expect { _, ctx -> ctx.timeToCredit!! <= ctx.remainingRequirementTime }
       otherwise {
-        this isError "CREDITED_TIME_EXCEEDS_REMAINING_REQUIREMENT_TIME"
+        this isWarning "CREDITED_TIME_EXCEEDS_REMAINING_REQUIREMENT_TIME"
         field = "$..[\"startTime\", \"endTime\", \"penaltyMinutes\"]"
         data {
           "timeToCredit" to { _, ctx -> ctx.timeToCredit!! }

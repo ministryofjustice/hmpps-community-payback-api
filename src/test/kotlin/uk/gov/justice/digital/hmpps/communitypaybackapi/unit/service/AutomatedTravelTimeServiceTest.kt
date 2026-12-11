@@ -12,6 +12,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Validated
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResult
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAdjustmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAdjustmentTypeDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentDto
@@ -78,6 +80,7 @@ class AutomatedTravelTimeServiceTest {
     every { adjustmentReasonEntityRepository.findByDeliusCode("TTX") } returns travelTimeReason
     every { adjustmentEventEntityRepository.findNondeletedCreateEvents(any(), any()) } returns emptyList()
     every { adjustmentService.deleteAdjustment(any(), any(), any()) } returns DeleteAdjustmentResult.Success
+    every { adjustmentService.createAdjustment(any(), any(), any(), any()) } returns Validated.Passed(null, ValidationResult.success())
   }
 
   private fun setupService(providerCodes: List<String>) {

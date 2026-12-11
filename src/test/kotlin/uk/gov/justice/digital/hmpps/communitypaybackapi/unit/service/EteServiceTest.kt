@@ -20,6 +20,7 @@ import org.springframework.data.domain.Pageable
 import org.springframework.data.repository.findByIdOrNull
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.atFirstSecondOfDay
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.atLastSecondOfDay
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Validated
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResult
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionCreditTimeDetailsDto
@@ -170,9 +171,12 @@ class EteServiceTest {
     @Test
     fun `credits 25 hours by creating two appointments on the same date`() {
       val batch = slot<CreateAppointmentsDto>()
-      every { appointmentService.createAppointmentsForProject(capture(batch), any()) } returns listOf(
-        CreatedAppointmentDto(UUID.randomUUID(), 456L),
-        CreatedAppointmentDto(UUID.randomUUID(), 789L),
+      every { appointmentService.createAppointmentsForProject(capture(batch), any()) } returns Validated.Passed(
+        listOf(
+          CreatedAppointmentDto(UUID.randomUUID(), 456L),
+          CreatedAppointmentDto(UUID.randomUUID(), 789L),
+        ),
+        ValidationResult.success(),
       )
 
       eteService.recordCourseCompletionResolution(event.id, resolution)
@@ -226,9 +230,13 @@ class EteServiceTest {
       val existing = existingAppointment()
       every { appointmentService.getAppointment(any()) } returns existing
       val batch = slot<CreateAppointmentsDto>()
-      every { appointmentService.createAppointmentsForProject(capture(batch), any()) } returns listOf(
-        CreatedAppointmentDto(UUID.randomUUID(), 456L),
+      every { appointmentService.createAppointmentsForProject(capture(batch), any()) } returns Validated.Passed(
+        listOf(
+          CreatedAppointmentDto(UUID.randomUUID(), 456L),
+        ),
+        ValidationResult.success(),
       )
+      every { appointmentService.updateAppointment(any(), any(), any()) } returns Validated.Passed(Unit, ValidationResult.success())
 
       eteService.recordCourseCompletionResolution(event.id, updateResolution)
 
@@ -269,7 +277,10 @@ class EteServiceTest {
     fun `deletes the appointments it created if updating the existing appointment fails`() {
       every { appointmentService.getAppointment(any()) } returns existingAppointment()
       val created = listOf(CreatedAppointmentDto(UUID.randomUUID(), 456L))
-      every { appointmentService.createAppointmentsForProject(any(), any()) } returns created
+      every { appointmentService.createAppointmentsForProject(any(), any()) } returns Validated.Passed(
+        created,
+        ValidationResult.success(),
+      )
       val updateFailure = ConflictException("Appointment has been updated by someone else")
       every { appointmentService.updateAppointment(any(), any(), any()) } throws updateFailure
 
@@ -326,9 +337,12 @@ class EteServiceTest {
       val orphans = slot<List<CreateAppointmentDto>>()
       every { appointmentService.deleteOrphanedAppointments(capture(orphans)) } returns Unit
       val batch = slot<CreateAppointmentsDto>()
-      every { appointmentService.createAppointmentsForProject(capture(batch), any()) } returns listOf(
-        CreatedAppointmentDto(UUID.randomUUID(), 456L),
-        CreatedAppointmentDto(UUID.randomUUID(), 789L),
+      every { appointmentService.createAppointmentsForProject(capture(batch), any()) } returns Validated.Passed(
+        listOf(
+          CreatedAppointmentDto(UUID.randomUUID(), 456L),
+          CreatedAppointmentDto(UUID.randomUUID(), 789L),
+        ),
+        ValidationResult.success(),
       )
 
       eteService.recordCourseCompletionResolution(event.id, resolution)
@@ -348,7 +362,11 @@ class EteServiceTest {
       every { appointmentService.getAppointment(any()) } returns existingAppointment()
       val orphans = slot<List<CreateAppointmentDto>>()
       every { appointmentService.deleteOrphanedAppointments(capture(orphans)) } returns Unit
-      every { appointmentService.createAppointmentsForProject(any(), any()) } returns listOf(CreatedAppointmentDto(UUID.randomUUID(), 456L))
+      every { appointmentService.createAppointmentsForProject(any(), any()) } returns Validated.Passed(
+        listOf(CreatedAppointmentDto(UUID.randomUUID(), 456L)),
+        ValidationResult.success(),
+      )
+      every { appointmentService.updateAppointment(any(), any(), any()) } returns Validated.Passed(Unit, ValidationResult.success())
 
       eteService.recordCourseCompletionResolution(event.id, updateResolution)
 
@@ -358,7 +376,10 @@ class EteServiceTest {
 
     @Test
     fun `does not check the remaining time or remove appointments when the credit is not split`() {
-      every { appointmentService.createAppointmentsForProject(any(), any()) } returns listOf(CreatedAppointmentDto(UUID.randomUUID(), 456L))
+      every { appointmentService.createAppointmentsForProject(any(), any()) } returns Validated.Passed(
+        listOf(CreatedAppointmentDto(UUID.randomUUID(), 456L)),
+        ValidationResult.success(),
+      )
 
       eteService.recordCourseCompletionResolution(event.id, resolution.copy(creditTimeDetails = details.copy(minutesToCredit = 90)))
 
@@ -383,9 +404,12 @@ class EteServiceTest {
     @Test
     fun `does not check the remaining ETE time on a project that is not ETE`() {
       setUpRemainingTime(remainingRequirementMinutes = 18000, remainingEteMinutes = 0, projectTypeGroup = ProjectTypeGroupDto.GROUP)
-      every { appointmentService.createAppointmentsForProject(any(), any()) } returns listOf(
-        CreatedAppointmentDto(UUID.randomUUID(), 456L),
-        CreatedAppointmentDto(UUID.randomUUID(), 789L),
+      every { appointmentService.createAppointmentsForProject(any(), any()) } returns Validated.Passed(
+        listOf(
+          CreatedAppointmentDto(UUID.randomUUID(), 456L),
+          CreatedAppointmentDto(UUID.randomUUID(), 789L),
+        ),
+        ValidationResult.success(),
       )
 
       eteService.recordCourseCompletionResolution(event.id, resolution)
@@ -397,7 +421,11 @@ class EteServiceTest {
     fun `time already credited to the appointment being updated counts towards the remaining time`() {
       setUpRemainingTime(remainingRequirementMinutes = 1000, remainingEteMinutes = 1000, projectTypeGroup = ProjectTypeGroupDto.ETE)
       every { appointmentService.getAppointment(any()) } returns existingAppointment().copy(minutesCredited = 500)
-      every { appointmentService.createAppointmentsForProject(any(), any()) } returns listOf(CreatedAppointmentDto(UUID.randomUUID(), 456L))
+      every { appointmentService.createAppointmentsForProject(any(), any()) } returns Validated.Passed(
+        listOf(CreatedAppointmentDto(UUID.randomUUID(), 456L)),
+        ValidationResult.success(),
+      )
+      every { appointmentService.updateAppointment(any(), any(), any()) } returns Validated.Passed(Unit, ValidationResult.success())
 
       eteService.recordCourseCompletionResolution(event.id, updateResolution)
 

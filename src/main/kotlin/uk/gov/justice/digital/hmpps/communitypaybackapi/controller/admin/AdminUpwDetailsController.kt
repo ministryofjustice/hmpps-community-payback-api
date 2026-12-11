@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ApiResponseEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ErrorResponse
 import uk.gov.justice.digital.hmpps.communitypaybackapi.controller.internal.SupportsIdempotencyKey
 import uk.gov.justice.digital.hmpps.communitypaybackapi.controller.internal.notFound
@@ -33,6 +34,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ContextService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.DeleteAdjustmentResult
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.OffenderService
 import java.util.UUID
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ApiResponse as ApiResponseBody
 
 @AdminUiController
 @RequestMapping(
@@ -127,7 +129,7 @@ class AdminUpwDetailsController(
     @PathVariable crn: String,
     @PathVariable deliusEventNumber: Int,
     @Valid @RequestBody createAdjustment: CreateAdjustmentDto,
-  ): ResponseEntity<AdjustmentDto> {
+  ): ApiResponseEntity<AdjustmentDto> {
     val adjustment = adjustmentsService.createAdjustment(
       upwDetailsId = UnpaidWorkDetailsIdDto(
         crn = crn,
@@ -137,9 +139,7 @@ class AdminUpwDetailsController(
       username = contextService.getUserName(),
     )
 
-    return ResponseEntity
-      .status(HttpStatus.CREATED)
-      .body(adjustment)
+    return ApiResponseBody.fromValidated(adjustment, successStatus = HttpStatus.CREATED).toResponseEntity()
   }
 
   @PutMapping("/offenders/{crn}/unpaid-work-details/{deliusEventNumber}/adjustments/{deliusAdjustmentId}")

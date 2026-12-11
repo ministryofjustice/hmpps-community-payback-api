@@ -39,6 +39,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.TeamId
 import uk.gov.justice.digital.hmpps.communitypaybackapi.unit.common.validation.hasErrors
 import uk.gov.justice.digital.hmpps.communitypaybackapi.unit.common.validation.hasNoErrors
 import uk.gov.justice.digital.hmpps.communitypaybackapi.unit.common.validation.hasNoWarnings
+import uk.gov.justice.digital.hmpps.communitypaybackapi.unit.common.validation.hasWarnings
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
@@ -907,7 +908,7 @@ class CreateAppointmentValidationServiceTest {
   @Nested
   inner class MinutesToCredit {
     @Test
-    fun `has error when time credited is more than total required time`() {
+    fun `has warning when time credited is more than total required time`() {
       every { appointmentCalculationService.minutesToCredit(any(), any(), any(), any()) } returns Duration.ofMinutes(61)
       every { offenderService.getUnpaidWorkDetails(UPW_DETAILS_ID) } returns baselineUnpaidWorkDetails.copy(
         requiredMinutes = 60,
@@ -916,7 +917,7 @@ class CreateAppointmentValidationServiceTest {
         adjustments = 0,
       )
 
-      val expectedErrors = listOf(
+      val expectedWarnings = listOf(
         ValidationResultItem(
           "$..[\"startTime\", \"endTime\", \"penaltyMinutes\"]",
           "CREDITED_TIME_EXCEEDS_REMAINING_REQUIREMENT_TIME",
@@ -929,12 +930,12 @@ class CreateAppointmentValidationServiceTest {
 
       val result = service.validate(baselineCreate, AppointmentValidationContext.Create())
 
-      assertThat(result).hasErrors(expectedErrors)
-      assertThat(result).hasNoWarnings()
+      assertThat(result).hasNoErrors()
+      assertThat(result).hasWarnings(expectedWarnings)
     }
 
     @Test
-    fun `has error when time credited is more than remaining required time`() {
+    fun `has warning when time credited is more than remaining required time`() {
       every { appointmentCalculationService.minutesToCredit(any(), any(), any(), any()) } returns Duration.ofMinutes(61)
       every { offenderService.getUnpaidWorkDetails(UPW_DETAILS_ID) } returns baselineUnpaidWorkDetails.copy(
         requiredMinutes = 120,
@@ -943,7 +944,7 @@ class CreateAppointmentValidationServiceTest {
         adjustments = 0,
       )
 
-      val expectedErrors = listOf(
+      val expectedWarnings = listOf(
         ValidationResultItem(
           "$..[\"startTime\", \"endTime\", \"penaltyMinutes\"]",
           "CREDITED_TIME_EXCEEDS_REMAINING_REQUIREMENT_TIME",
@@ -956,12 +957,12 @@ class CreateAppointmentValidationServiceTest {
 
       val result = service.validate(baselineCreate, AppointmentValidationContext.Create())
 
-      assertThat(result).hasErrors(expectedErrors)
-      assertThat(result).hasNoWarnings()
+      assertThat(result).hasNoErrors()
+      assertThat(result).hasWarnings(expectedWarnings)
     }
 
     @Test
-    fun `has error when time credited is more than remaining required time (including adjustments)`() {
+    fun `has warning when time credited is more than remaining required time (including adjustments)`() {
       every { appointmentCalculationService.minutesToCredit(any(), any(), any(), any()) } returns Duration.ofMinutes(61)
       every { offenderService.getUnpaidWorkDetails(UPW_DETAILS_ID) } returns baselineUnpaidWorkDetails.copy(
         requiredMinutes = 180,
@@ -970,7 +971,7 @@ class CreateAppointmentValidationServiceTest {
         adjustments = -60,
       )
 
-      val expectedErrors = listOf(
+      val expectedWarnings = listOf(
         ValidationResultItem(
           "$..[\"startTime\", \"endTime\", \"penaltyMinutes\"]",
           "CREDITED_TIME_EXCEEDS_REMAINING_REQUIREMENT_TIME",
@@ -983,8 +984,8 @@ class CreateAppointmentValidationServiceTest {
 
       val result = service.validate(baselineCreate, AppointmentValidationContext.Create())
 
-      assertThat(result).hasErrors(expectedErrors)
-      assertThat(result).hasNoWarnings()
+      assertThat(result).hasNoErrors()
+      assertThat(result).hasWarnings(expectedWarnings)
     }
   }
 }
