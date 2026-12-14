@@ -65,7 +65,14 @@ class AppointmentUpdateService(
 
     val existingTeamCode = projectService.getProject(projectCode)?.teamCode
     return if (existingTeamCode != newProject.teamCode) {
-      copy(pickUpData = null)
+      copy(
+        pickUpData = pickUpData?.copy(
+          location = null,
+          locationCode = null,
+          locationDescription = null,
+          pickupLocation = null,
+        ),
+      )
     } else {
       this
     }
