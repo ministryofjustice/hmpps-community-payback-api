@@ -2,6 +2,7 @@ package uk.gov.justice.digital.hmpps.communitypaybackapi.service
 
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.orThrow
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.DeliusAppointmentIdDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentOutcomeResultDto
@@ -44,7 +45,10 @@ class AppointmentBulkUpdateService(
         existingAppointment = existingAppointment,
         update = update,
         trigger = trigger,
-      )
+      ).orThrow {
+        val item = (it.errors + it.warnings).first()
+        validationErrorForAppointmentUpdateCreate(item)
+      }
       result(id, UpdateAppointmentOutcomeResultType.SUCCESS)
     } catch (e: BadRequestException) {
       logUpdateException(id, e)

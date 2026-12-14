@@ -149,7 +149,7 @@ class AdjustmentValidationService(
       assume { _, ctx -> ctx.remainingMinutesAllowance != null }
       expect { value, ctx -> Duration.ofMinutes(value.minutes.toLong()) <= ctx.remainingMinutesAllowance }
       otherwise {
-        this isError "EXCEEDS_REMAINING_REQUIREMENT_TIME"
+        this isWarning "EXCEEDS_REMAINING_REQUIREMENT_TIME"
         field = "$.minutes"
         data {
           "requestedMinutes" to { value -> value.minutes }

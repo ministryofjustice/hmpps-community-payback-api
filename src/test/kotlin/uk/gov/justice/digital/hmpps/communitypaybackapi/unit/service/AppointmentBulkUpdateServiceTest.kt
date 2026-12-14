@@ -9,6 +9,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Validated
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResult
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.DeliusAppointmentIdDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentDto
@@ -57,6 +59,7 @@ class AppointmentBulkUpdateServiceTest {
 
       every { appointmentRetrievalService.getAppointment(DeliusAppointmentIdDto(PROJECT_CODE, update1.deliusId)) } returns appointment1Dto
       every { appointmentRetrievalService.getAppointment(DeliusAppointmentIdDto(PROJECT_CODE, update2.deliusId)) } returns appointment2Dto
+      every { appointmentUpdateService.updateAppointment(appointment1Dto, update1, TRIGGER) } returns Validated.Passed(Unit, ValidationResult.success())
       every { appointmentUpdateService.updateAppointment(appointment2Dto, update2, TRIGGER) } throws BadRequestException("oh dear")
 
       val result = service.updateAppointments(
@@ -143,6 +146,7 @@ class AppointmentBulkUpdateServiceTest {
       val update1 = UpdateAppointmentDto.valid().copy(deliusId = 1L)
 
       every { appointmentRetrievalService.getAppointment(DeliusAppointmentIdDto(PROJECT_CODE, update1.deliusId)) } returns appointment1Dto
+      every { appointmentUpdateService.updateAppointment(appointment1Dto, update1, TRIGGER) } returns Validated.Passed(Unit, ValidationResult.success())
 
       val result = service.updateAppointments(
         projectCode = PROJECT_CODE,
@@ -179,6 +183,7 @@ class AppointmentBulkUpdateServiceTest {
       every { appointmentUpdateService.updateAppointment(existing2, update2, TRIGGER) } throws ConflictException("oh no")
       every { appointmentUpdateService.updateAppointment(existing3, update3, TRIGGER) } throws BadRequestException("validation failed")
       every { appointmentUpdateService.updateAppointment(existing4, update4, TRIGGER) } throws IllegalStateException("oh no")
+      every { appointmentUpdateService.updateAppointment(existing5, update5, TRIGGER) } returns Validated.Passed(Unit, ValidationResult.success())
 
       val result = service.updateAppointments(
         projectCode = PROJECT_CODE,

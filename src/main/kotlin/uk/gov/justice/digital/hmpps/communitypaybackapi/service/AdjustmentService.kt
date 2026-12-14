@@ -19,8 +19,10 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDAdjustment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDAdjustmentReferenceRequest
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDAdjustmentType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.IdGenerator
-import uk.gov.justice.digital.hmpps.communitypaybackapi.common.formatForUser
-import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResultItem
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Validated
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResult
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.map
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.validate
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AdjustmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AdjustmentFilterTypeDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAdjustmentDto
@@ -37,6 +39,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentReasonE
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentIdGenerator.AutomatedAdjustmentProperties
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentIdGenerator.DeleteAdjustmentProperties
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentIdGenerator.ManualAdjustmentProperties
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentValidationService.AdjustmentValidationContext
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.CommunityPaybackSpringEvent
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.CommunityPaybackSpringEvent.AdjustmentCreatedEvent
@@ -45,7 +48,6 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.SpringE
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toNDAdjustmentRequest
 import java.time.Clock
-import java.time.Duration
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -171,11 +173,19 @@ class AdjustmentService(
   }
 
   @Transactional
-  fun createAdjustment(
+  fun createManualAdjustment(
     upwDetailsId: UnpaidWorkDetailsIdDto,
     createAdjustment: CreateAdjustmentDto,
     username: String,
-  ): AdjustmentDto = createAdjustment(upwDetailsId, createAdjustment, username, AdjustmentEventTriggerType.APPOINTMENT_TASK)
+    idempotencyKey: String,
+  ): Validated<AdjustmentDto> {
+    if (idempotencyKey.isBlank()) throw BadRequestException("Idempotency-Key must not be blank")
+    val adjustmentId = adjustmentIdGenerator.generateId(ManualAdjustmentProperties(upwDetailsId, createAdjustment, idempotencyKey))
+    adjustmentEntityRepository.findByIdOrNull(adjustmentId)?.let { return Validated.Passed(it.toDto(), ValidationResult.success()) }
+    // An orphan can affect Delius totals, so remove it before validating the remaining time.
+    deleteOrphanedAdjustmentIfExists(adjustmentId)
+    return createAdjustment(upwDetailsId, createAdjustment, username, AdjustmentEventTriggerType.APPOINTMENT_TASK, adjustmentId)
+  }
 
   @Transactional
   fun createAdjustment(
@@ -183,84 +193,61 @@ class AdjustmentService(
     createAdjustment: CreateAdjustmentDto,
     username: String,
     adjustmentEventTriggerType: AdjustmentEventTriggerType,
-  ): AdjustmentDto {
+    manualAdjustmentId: UUID? = null,
+  ): Validated<AdjustmentDto> {
     val validationContext = AdjustmentValidationContext(upwDetailsId, username)
-    val validationResult = adjustmentValidationService.validate(createAdjustment, validationContext)
-    if (validationResult.hasErrors) {
-      throwValidationError(validationResult.errors[0])
-    }
+    val validationResult = createAdjustment.validate(adjustmentValidationService, validationContext)
 
-    val adjustmentId = when (adjustmentEventTriggerType) {
-      AdjustmentEventTriggerType.APPOINTMENT_TASK -> adjustmentIdGenerator.generateId(createAdjustment)
-      AdjustmentEventTriggerType.AUTOMATED_TRAVEL_TIME -> generateAutomatedAdjustmentId(validationContext, adjustmentEventTriggerType)
-    }
+    return validationResult.map {
+      val adjustmentId = when (adjustmentEventTriggerType) {
+        AdjustmentEventTriggerType.APPOINTMENT_TASK -> requireNotNull(manualAdjustmentId) { "Manual adjustments require a submission reference" }
+        AdjustmentEventTriggerType.AUTOMATED_TRAVEL_TIME -> generateAutomatedAdjustmentId(validationContext, adjustmentEventTriggerType)
+      }
 
-    deleteOrphanedAdjustmentIfExists(adjustmentId)
+      if (adjustmentEventTriggerType == AdjustmentEventTriggerType.AUTOMATED_TRAVEL_TIME) {
+        deleteOrphanedAdjustmentIfExists(adjustmentId)
+      }
 
-    val (crn, deliusEventNumber) = upwDetailsId
-    val reason = requireNotNull(validationContext.reason)
-    val request = createAdjustment.toNDAdjustmentRequest(
-      crn = crn,
-      deliusEventNumber = deliusEventNumber,
-      reason = reason,
-      reference = adjustmentId,
-      dateOfAdjustment = createAdjustment.adjustmentDate ?: LocalDate.now(clock),
-    )
-    val deliusAdjustmentId = communityPaybackAndDeliusClient.postAdjustments(username, listOf(request)).single().id
-
-    val adjustment = adjustmentEntityRepository.save(
-      AdjustmentEntity(
-        id = adjustmentId,
-        deliusId = deliusAdjustmentId,
+      val (crn, deliusEventNumber) = upwDetailsId
+      val reason = requireNotNull(validationContext.reason)
+      val request = createAdjustment.toNDAdjustmentRequest(
         crn = crn,
         deliusEventNumber = deliusEventNumber,
-        type = when (request.type) {
-          NDAdjustmentType.POSITIVE -> AdjustmentType.POSITIVE
-          NDAdjustmentType.NEGATIVE -> AdjustmentType.NEGATIVE
-        },
-        minutes = request.minutes,
-        date = request.date,
         reason = reason,
-        appointment = validationContext.appointment,
-      ),
-    )
+        reference = adjustmentId,
+        dateOfAdjustment = createAdjustment.adjustmentDate ?: LocalDate.now(clock),
+      )
+      val deliusAdjustmentId = communityPaybackAndDeliusClient.postAdjustments(username, listOf(request)).single().id
 
-    springEventPublisher.publishEvent(
-      AdjustmentCreatedEvent(
-        adjustmentEntity = adjustment,
-        trigger = AdjustmentEventTrigger(
-          triggeredAt = OffsetDateTime.now(clock),
-          triggerType = adjustmentEventTriggerType,
-          triggeredBy = validationContext.appointment?.id.toString(),
+      val adjustment = adjustmentEntityRepository.save(
+        AdjustmentEntity(
+          id = adjustmentId,
+          deliusId = deliusAdjustmentId,
+          crn = crn,
+          deliusEventNumber = deliusEventNumber,
+          type = when (request.type) {
+            NDAdjustmentType.POSITIVE -> AdjustmentType.POSITIVE
+            NDAdjustmentType.NEGATIVE -> AdjustmentType.NEGATIVE
+          },
+          minutes = request.minutes,
+          date = request.date,
+          reason = reason,
+          appointment = validationContext.appointment,
         ),
-      ),
-    )
+      )
 
-    return communityPaybackAndDeliusClient.getAdjustment(adjustment.id).toDto()
-  }
+      springEventPublisher.publishEvent(
+        AdjustmentCreatedEvent(
+          adjustmentEntity = adjustment,
+          trigger = AdjustmentEventTrigger(
+            triggeredAt = OffsetDateTime.now(clock),
+            triggerType = adjustmentEventTriggerType,
+            triggeredBy = validationContext.appointment?.id.toString(),
+          ),
+        ),
+      )
 
-  @Suppress("detekt:ThrowsCount")
-  private fun throwValidationError(error: ValidationResultItem) {
-    when (error.code) {
-      "UNKNOWN_ADJUSTMENT_REASON" -> throw BadRequestException("Adjustment Reason not found for ID '${error.data["id"]}'")
-      "ADJUSTMENT_REASON_NEEDS_APPOINTMENT_ID" -> throw BadRequestException("Adjustment reason '${error.data["reasonName"]}' needs an appointment ID")
-      "UNKNOWN_APPOINTMENT" -> throw BadRequestException("Appointment not found for ID '${error.data["id"]}'")
-      "ADJUSTMENT_REASON_DOES_NOT_SUPPORT_APPOINTMENTS" -> throw BadRequestException("Adjustment reason '${error.data["reasonName"]}' does not support linking to appointments")
-      "COULD_NOT_FIND_UNPAID_WORK_DETAILS" -> throw BadRequestException("Unpaid Work Details not found for CRN ${error.data["crn"]} and event number ${error.data["deliusEventNumber"]}")
-      "EXCEEDS_MAXIMUM_ALLOWED_TIME" -> {
-        val requestedDuration = Duration.ofMinutes((error.data["requestedMinutes"] as Int).toLong())
-        val maximumDuration = Duration.ofMinutes((error.data["maxMinutesAllowed"] as Int).toLong())
-        throw BadRequestException(
-          "Requested adjustment of '${requestedDuration.formatForUser()}' exceeds the maximum allowed time '${maximumDuration.formatForUser()}' for adjustment reason '${error.data["reasonName"]}'",
-        )
-      }
-      "ADJUSTMENT_DATE_IS_IN_FUTURE" -> throw BadRequestException("Adjustment date must not be in the future")
-      "ADJUSTMENT_DATE_IS_BEFORE_SENTENCE_DATE" -> throw BadRequestException("Adjustment date must not be before the sentence date")
-      "EXCEEDS_REMAINING_REQUIREMENT_TIME" -> {
-        val requestedDuration = Duration.ofMinutes((error.data["requestedMinutes"] as Int).toLong())
-        val remainingDuration = Duration.ofMinutes(error.data["remainingMinutes"] as Long)
-        throw BadRequestException("Credited minutes of '${requestedDuration.formatForUser()}' exceeds the remaining time required of '${remainingDuration.formatForUser()}'")
-      }
+      communityPaybackAndDeliusClient.getAdjustment(adjustment.id).toDto()
     }
   }
 
@@ -315,7 +302,8 @@ class AdjustmentService(
     rollbackEvent: CommunityPaybackSpringEvent.NDeliusRollbackRequired,
   ) {
     val event = rollbackEvent.event
-    if (event is AdjustmentCreatedEvent) {
+    // A committed local record may belong to a successful retry and must be preserved.
+    if (event is AdjustmentCreatedEvent && !adjustmentEntityRepository.existsById(event.adjustmentEntity.id)) {
       communityPaybackAndDeliusClient.deleteAdjustment(event.adjustmentEntity.id)
     }
   }
@@ -367,10 +355,16 @@ sealed interface DeleteAdjustmentResult {
 }
 
 interface AdjustmentIdGenerator {
-  fun generateId(createAdjustment: CreateAdjustmentDto): UUID
+  fun generateId(manualAdjustment: ManualAdjustmentProperties): UUID
   fun generateId(deleteAdjustment: DeleteAdjustmentProperties): UUID
   fun generateId(automatedAdjustment: AutomatedAdjustmentProperties): UUID
   data class DeleteAdjustmentProperties(val id: UUID)
+
+  data class ManualAdjustmentProperties(
+    val upwDetailsId: UnpaidWorkDetailsIdDto,
+    val request: CreateAdjustmentDto,
+    val idempotencyKey: String,
+  )
 
   data class AutomatedAdjustmentProperties(
     val appointmentDeliusId: Long,
@@ -381,7 +375,23 @@ interface AdjustmentIdGenerator {
 
 @Service
 class DefaultAdjustmentIdGenerator : AdjustmentIdGenerator {
-  override fun generateId(createAdjustment: CreateAdjustmentDto) = IdGenerator(CreateAdjustmentDto::class).generateId(createAdjustment)
+  override fun generateId(manualAdjustment: ManualAdjustmentProperties): UUID {
+    val (upwDetailsId, request, idempotencyKey) = manualAdjustment
+    // Scope keys to the sentence and body, matching the filter's changed-body behaviour.
+    // Length prefixes keep arbitrary key contents unambiguous.
+    val properties = listOf(
+      upwDetailsId.crn,
+      upwDetailsId.deliusEventNumber,
+      request.taskId,
+      request.type,
+      request.minutes,
+      request.adjustmentReasonId,
+      request.adjustmentDate,
+      request.appointmentId,
+      idempotencyKey,
+    ).joinToString("") { value -> value?.toString().orEmpty().let { "${it.length}:$it" } }
+    return UUID.nameUUIDFromBytes("community-payback:manual-adjustment:v1:$properties".toByteArray(Charsets.UTF_8))
+  }
   override fun generateId(deleteAdjustment: AdjustmentIdGenerator.DeleteAdjustmentProperties) = IdGenerator(AdjustmentIdGenerator.DeleteAdjustmentProperties::class).generateId(deleteAdjustment)
   override fun generateId(automatedAdjustment: AdjustmentIdGenerator.AutomatedAdjustmentProperties): UUID {
     val name = "community-payback:automated-adjustment:v1:" +

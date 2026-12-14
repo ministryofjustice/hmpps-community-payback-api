@@ -1,5 +1,6 @@
 package uk.gov.justice.digital.hmpps.communitypaybackapi.integration
 
+import com.github.tomakehurst.wiremock.client.WireMock
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
@@ -20,6 +21,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.client.PageResponse
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AdjustmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAdjustmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAdjustmentTypeDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsIdDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentEventEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentEventEntityRepository
@@ -37,7 +39,9 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.integration.util.DomainE
 import uk.gov.justice.digital.hmpps.communitypaybackapi.integration.util.bodyAsObject
 import uk.gov.justice.digital.hmpps.communitypaybackapi.integration.wiremock.CommunityPaybackAndDeliusMockServer
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentIdGenerator
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentIdGenerator.ManualAdjustmentProperties
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentService
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.DefaultAdjustmentIdGenerator
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toDto
 import java.time.LocalDate
 import java.util.UUID
@@ -222,6 +226,78 @@ class AdminAdjustmentIT : IntegrationTestBase() {
   inner class PostAdjustment {
 
     @Test
+    fun `rejects creation without an idempotency key`() {
+      webTestClient.post()
+        .uri("/admin/offenders/$CRN/unpaid-work-details/$DELIUS_EVENT_NUMBER/adjustments")
+        .addAdminUiAuthHeader("theusername")
+        .bodyValue(CreateAdjustmentDto.valid(ctx))
+        .exchange()
+        .expectStatus().isBadRequest
+      CommunityPaybackAndDeliusMockServer.verifyPostAdjustment("theusername", count = 0)
+    }
+
+    @Test
+    fun `different keys create identical adjustments and a committed retry leaves both intact`() {
+      val request = manualRequest()
+      val firstKey = UUID.randomUUID().toString()
+      val secondKey = UUID.randomUUID().toString()
+      val firstReference = reference(request, firstKey)
+      val secondReference = reference(request, secondKey)
+      setupGetUpwDetailsResponse()
+      CommunityPaybackAndDeliusMockServer.setupGetAdjustmentResponse(adjustment = NDAdjustment.valid())
+      CommunityPaybackAndDeliusMockServer.setupPostAdjustmentResponse("theusername", adjustmentId = 25L)
+
+      callCreateAdjustment(request, 201, firstKey)
+      CommunityPaybackAndDeliusMockServer.setupPostAdjustmentResponse("theusername", adjustmentId = 26L)
+      callCreateAdjustment(request, 201, secondKey)
+      // Bypass the HTTP result cache to verify replay after cache expiry or loss.
+      val replay = adjustmentService.createManualAdjustment(UnpaidWorkDetailsIdDto(CRN, DELIUS_EVENT_NUMBER), request, "theusername", firstKey)
+
+      assertThat(replay.value?.id).isEqualTo(firstReference)
+      assertThat(adjustmentEntityRepository.findByIdOrNull(firstReference)?.deliusId).isEqualTo(25L)
+      assertThat(adjustmentEntityRepository.findByIdOrNull(secondReference)?.deliusId).isEqualTo(26L)
+      CommunityPaybackAndDeliusMockServer.verifyPostAdjustment("theusername", count = 2)
+      CommunityPaybackAndDeliusMockServer.verifyDeleteAdjustment(firstReference, count = 1)
+      CommunityPaybackAndDeliusMockServer.verifyDeleteAdjustment(secondReference, count = 1)
+      domainEventAsserter.assertEventCount("community-payback.adjustment.created", 2)
+    }
+
+    @Test
+    fun `retry without an original Delius response cleans up with the same reference`() {
+      val request = manualRequest()
+      val key = UUID.randomUUID().toString()
+      val reference = reference(request, key)
+      setupGetUpwDetailsResponse()
+      CommunityPaybackAndDeliusMockServer.setupGetAdjustmentResponse(reference, NDAdjustment.valid())
+      WireMock.stubFor(
+        WireMock.post("/community-payback-and-delius/adjustments?username=theusername")
+          .willReturn(WireMock.aResponse().withStatus(500)),
+      )
+
+      callCreateAdjustment(request, 500, key)
+
+      assertThat(adjustmentEntityRepository.findByIdOrNull(reference)).isNull()
+      // No creation event was raised, so recovery happens when the request is retried.
+      CommunityPaybackAndDeliusMockServer.verifyDeleteAdjustment(reference, count = 1)
+      CommunityPaybackAndDeliusMockServer.setupPostAdjustmentResponse("theusername", adjustmentId = 25L)
+
+      callCreateAdjustment(request, 201, key)
+
+      CommunityPaybackAndDeliusMockServer.verifyDeleteAdjustment(reference, count = 2)
+      assertThat(adjustmentEntityRepository.findByIdOrNull(reference)?.deliusId).isEqualTo(25L)
+      domainEventAsserter.assertEventCount("community-payback.adjustment.created", 1)
+    }
+
+    private fun manualRequest(): CreateAdjustmentDto {
+      val appointment = AppointmentEntity.valid().copy(crn = CRN, deliusEventNumber = DELIUS_EVENT_NUMBER).persist(ctx)
+      return CreateAdjustmentDto.valid(ctx).copy(taskId = null, appointmentId = appointment.id, type = CreateAdjustmentTypeDto.Negative, minutes = 30)
+    }
+
+    private fun reference(request: CreateAdjustmentDto, key: String) = DefaultAdjustmentIdGenerator().generateId(
+      ManualAdjustmentProperties(UnpaidWorkDetailsIdDto(CRN, DELIUS_EVENT_NUMBER), request, key),
+    )
+
+    @Test
     fun `should return unauthorized if no token`() {
       webTestClient.post()
         .uri("/admin/offenders/$CRN/unpaid-work-details/$DELIUS_EVENT_NUMBER/adjustments")
@@ -260,7 +336,7 @@ class AdminAdjustmentIT : IntegrationTestBase() {
     fun `Should create an adjustment upstream, raise a domain event and close related task`() {
       val appointment = AppointmentEntity.valid().copy(crn = CRN, deliusEventNumber = DELIUS_EVENT_NUMBER).persist(ctx)
       val task = AppointmentTaskEntity.valid().copy(appointment = appointment).persist(ctx)
-      doReturn(task.id).whenever(adjustmentIdGenerator).generateId(any<CreateAdjustmentDto>())
+      doReturn(task.id).whenever(adjustmentIdGenerator).generateId(any<ManualAdjustmentProperties>())
 
       setupGetUpwDetailsResponse()
       CommunityPaybackAndDeliusMockServer.setupPostAdjustmentResponse(username = "theusername", adjustmentId = 25L)
@@ -296,7 +372,8 @@ class AdminAdjustmentIT : IntegrationTestBase() {
     fun `Rollback on unexpected request failure, ensuring previously created adjustments aren't rolled back too`() {
       val appointment = AppointmentEntity.valid().copy(crn = CRN, deliusEventNumber = DELIUS_EVENT_NUMBER).persist(ctx)
       val task = AppointmentTaskEntity.valid().copy(appointment = appointment).persist(ctx)
-      doReturn(task.id).whenever(adjustmentIdGenerator).generateId(any<CreateAdjustmentDto>())
+      val failedReference = UUID.randomUUID()
+      doReturn(task.id, failedReference).whenever(adjustmentIdGenerator).generateId(any<ManualAdjustmentProperties>())
 
       setupGetUpwDetailsResponse()
       CommunityPaybackAndDeliusMockServer.setupPostAdjustmentResponse(username = "theusername", adjustmentId = 25L)
@@ -316,10 +393,9 @@ class AdminAdjustmentIT : IntegrationTestBase() {
       doAnswer { invocation ->
         invocation.callRealMethod()
         error("Test-managed exception used to test rollback behaviour")
-      }.`when`(adjustmentService).createAdjustment(any(), any(), any())
+      }.`when`(adjustmentService).createManualAdjustment(any(), any(), any(), any())
 
-      CommunityPaybackAndDeliusMockServer.setupDeleteAdjustmentResponse(task.id)
-      CommunityPaybackAndDeliusMockServer.resetDeleteAdjustmentRequestCount(task.id)
+      CommunityPaybackAndDeliusMockServer.setupGetAdjustmentResponse(failedReference, NDAdjustment.valid())
 
       callCreateAdjustment(
         request = CreateAdjustmentDto.valid(ctx).copy(taskId = task.id, appointmentId = appointment.id),
@@ -329,9 +405,11 @@ class AdminAdjustmentIT : IntegrationTestBase() {
       // ensure both creations worked, but only one was deleted
       CommunityPaybackAndDeliusMockServer.verifyPostAdjustment(username = "theusername", count = 2)
       // one delete for an orphaned adjustment and one for the actual rollback
-      CommunityPaybackAndDeliusMockServer.verifyDeleteAdjustment(reference = task.id, count = 2)
+      CommunityPaybackAndDeliusMockServer.verifyDeleteAdjustment(reference = failedReference, count = 2)
+      CommunityPaybackAndDeliusMockServer.verifyDeleteAdjustment(reference = task.id, count = 1)
 
       assertThat(adjustmentEntityRepository.findByIdOrNull(task.id)?.deliusId).isEqualTo(25L)
+      assertThat(adjustmentEntityRepository.findByIdOrNull(failedReference)).isNull()
 
       // only 1 domain event is published because the second transaction is rolled back
       domainEventAsserter.assertEventCount("community-payback.adjustment.created", 1)
@@ -356,11 +434,13 @@ class AdminAdjustmentIT : IntegrationTestBase() {
     private fun callCreateAdjustment(
       request: CreateAdjustmentDto,
       expectedStatus: Int = 200,
+      idempotencyKey: String = UUID.randomUUID().toString(),
     ) {
       webTestClient.post()
         .uri("/admin/offenders/$CRN/unpaid-work-details/$DELIUS_EVENT_NUMBER/adjustments")
         .addAdminUiAuthHeader("theusername")
         .contentType(MediaType.APPLICATION_JSON)
+        .header("Idempotency-Key", idempotencyKey)
         .bodyValue(request)
         .exchange()
         .expectStatus().isEqualTo(expectedStatus)

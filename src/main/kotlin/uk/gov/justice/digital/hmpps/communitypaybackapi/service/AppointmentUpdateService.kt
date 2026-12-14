@@ -5,6 +5,9 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.web.reactive.function.client.WebClientResponseException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.CommunityPaybackAndDeliusClient
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Validated
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.map
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.validate
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.ConflictException
@@ -30,28 +33,26 @@ class AppointmentUpdateService(
     existingAppointment: AppointmentDto,
     update: UpdateAppointmentDto,
     trigger: AppointmentEventTrigger,
-  ) {
-    val validatedUpdate = getValidatedUpdate(existingAppointment, update)
-
+  ): Validated<Unit> = getValidatedUpdate(existingAppointment, update).map { appointmentToUpdate ->
     val appointmentEntity = appointmentRetrievalService.getOrCreateAppointmentEntity(existingAppointment)
 
     val updateEventDetails = AppointmentUpdatedEvent(
-      updateDto = validatedUpdate.dto,
-      project = validatedUpdate.project,
-      pickUpLocation = validatedUpdate.pickUpLocation,
-      contactOutcome = validatedUpdate.contactOutcome,
-      minutesToCredit = validatedUpdate.minutesToCredit,
+      updateDto = appointmentToUpdate!!.dto,
+      project = appointmentToUpdate.ctx.project!!,
+      pickUpLocation = appointmentToUpdate.ctx.pickUpLocation.value,
+      contactOutcome = appointmentToUpdate.ctx.contactOutcome.value,
+      minutesToCredit = appointmentToUpdate.ctx.timeToCredit,
       appointmentEntity = appointmentEntity,
       existingAppointment = existingAppointment,
       trigger = trigger,
     )
 
     if (appointmentEventService.hasUpdateAlreadyBeenSent(updateEventDetails)) {
-      log.debug("Not applying update for appointment ${validatedUpdate.dto.deliusId} because the most recent update is logically identical")
-      return
+      log.debug("Not applying update for appointment ${appointmentToUpdate.dto.deliusId} because the most recent update is logically identical")
+      return@map
     }
 
-    updateDelius(existingAppointment, validatedUpdate)
+    updateDelius(existingAppointment, appointmentToUpdate)
 
     springEventPublisher.publishEvent(updateEventDetails)
   }
@@ -59,40 +60,34 @@ class AppointmentUpdateService(
   private fun getValidatedUpdate(
     existingAppointment: AppointmentDto,
     update: UpdateAppointmentDto,
-  ): ValidatedAppointment<UpdateAppointmentDto> {
+  ): Validated<AppointmentToUpdate> {
     val ctx = AppointmentValidationService.AppointmentValidationContext.Update(existingAppointment)
 
-    val validationResult = updateAppointmentValidationService.validate(update, ctx)
-
-    if (validationResult.hasErrors) {
-      throw validationErrorForAppointmentUpdateCreate(validationResult.errors[0])
-    }
-
-    return ValidatedAppointment(
-      dto = update,
-      minutesToCredit = ctx.timeToCredit,
-      contactOutcome = ctx.contactOutcome.value,
-      pickUpLocation = ctx.pickUpLocation.value,
-      project = ctx.project!!,
-    )
+    return update.validate(updateAppointmentValidationService, ctx).map { AppointmentToUpdate(it!!, ctx) }
   }
 
-  @SuppressWarnings("SwallowedException", "ThrowsCount")
+  @SuppressWarnings("detekt:SwallowedException")
   private fun updateDelius(
     existingAppointment: AppointmentDto,
-    validatedUpdateDto: ValidatedAppointment<UpdateAppointmentDto>,
+    appointmentToUpdate: AppointmentToUpdate,
   ) {
-    val deliusAppointmentId = validatedUpdateDto.dto.deliusId
+    val deliusAppointmentId = appointmentToUpdate.dto.deliusId
     try {
       communityPaybackAndDeliusClient.updateAppointment(
         projectCode = existingAppointment.projectCode,
         appointmentId = deliusAppointmentId,
-        updateAppointment = validatedUpdateDto.toNDUpdateAppointment(existingAppointment),
+        updateAppointment = appointmentToUpdate.dto.toNDUpdateAppointment(
+          existingAppointment,
+          appointmentToUpdate.ctx.contactOutcome.value?.code,
+          appointmentToUpdate.ctx.timeToCredit,
+        ),
       )
     } catch (_: WebClientResponseException.Conflict) {
-      throw ConflictException("A newer version of the appointment exists. Stale version is '${validatedUpdateDto.dto.deliusVersionToUpdate}'")
+      throw ConflictException("A newer version of the appointment exists. Stale version is '${appointmentToUpdate.dto.deliusVersionToUpdate}'")
     } catch (badRequest: WebClientResponseException.BadRequest) {
       throw InternalServerErrorException("Bad request returned updating an appointment. Upstream response is '${badRequest.responseBodyAsString}'")
     }
   }
+
+  private data class AppointmentToUpdate(val dto: UpdateAppointmentDto, val ctx: AppointmentValidationService.AppointmentValidationContext.Update)
 }

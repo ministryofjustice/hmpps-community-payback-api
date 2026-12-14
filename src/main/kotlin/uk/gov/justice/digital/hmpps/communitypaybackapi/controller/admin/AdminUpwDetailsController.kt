@@ -1,6 +1,7 @@
 package uk.gov.justice.digital.hmpps.communitypaybackapi.controller.admin
 
 import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
@@ -19,8 +20,10 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ApiResponseEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ErrorResponse
 import uk.gov.justice.digital.hmpps.communitypaybackapi.controller.internal.SupportsIdempotencyKey
 import uk.gov.justice.digital.hmpps.communitypaybackapi.controller.internal.notFound
@@ -28,11 +31,13 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AdjustmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AdjustmentFilterTypeDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAdjustmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsIdDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.BadRequestException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ContextService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.DeleteAdjustmentResult
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.OffenderService
 import java.util.UUID
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ApiResponse as ApiResponseBody
 
 @AdminUiController
 @RequestMapping(
@@ -122,24 +127,24 @@ class AdminUpwDetailsController(
       ),
     ],
   )
-  @SupportsIdempotencyKey
   fun createAdjustment(
     @PathVariable crn: String,
     @PathVariable deliusEventNumber: Int,
     @Valid @RequestBody createAdjustment: CreateAdjustmentDto,
-  ): ResponseEntity<AdjustmentDto> {
-    val adjustment = adjustmentsService.createAdjustment(
+    @Parameter(required = true, description = "Unique per intended adjustment. Reuse the key and body for retries; use a new key for another identical adjustment.")
+    @RequestHeader("Idempotency-Key", required = false) idempotencyKey: String?,
+  ): ApiResponseEntity<AdjustmentDto> {
+    val adjustment = adjustmentsService.createManualAdjustment(
       upwDetailsId = UnpaidWorkDetailsIdDto(
         crn = crn,
         deliusEventNumber = deliusEventNumber,
       ),
       createAdjustment = createAdjustment,
       username = contextService.getUserName(),
+      idempotencyKey = idempotencyKey ?: throw BadRequestException("Idempotency-Key is required"),
     )
 
-    return ResponseEntity
-      .status(HttpStatus.CREATED)
-      .body(adjustment)
+    return ApiResponseBody.fromValidated(adjustment, successStatus = HttpStatus.CREATED).toResponseEntity()
   }
 
   @PutMapping("/offenders/{crn}/unpaid-work-details/{deliusEventNumber}/adjustments/{deliusAdjustmentId}")
