@@ -7,7 +7,6 @@ data class AdjustmentReasonDto(
   val name: String,
   val hintText: String?,
   val deliusCode: String,
-  val maxMinutesAllowed: Int,
   val rank: Int,
 ) {
   companion object

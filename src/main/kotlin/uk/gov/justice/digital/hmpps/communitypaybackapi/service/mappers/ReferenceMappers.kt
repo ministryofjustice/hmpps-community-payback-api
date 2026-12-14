@@ -24,7 +24,6 @@ fun AdjustmentReasonEntity.toDto() = AdjustmentReasonDto(
   name = this.toDisplayString(),
   hintText = this.hintText,
   deliusCode = this.deliusCode,
-  maxMinutesAllowed = this.maxMinutesAllowed,
   rank = this.rank,
 )
 

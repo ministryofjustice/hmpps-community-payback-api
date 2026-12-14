@@ -17,7 +17,6 @@ data class AdjustmentReasonEntity(
   val name: String,
   val displayName: String?,
   val hintText: String?,
-  val maxMinutesAllowed: Int,
   val needsLinkToAppointment: Boolean,
   val rank: Int,
 ) {

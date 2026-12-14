@@ -584,7 +584,7 @@ class AdjustmentServiceTest {
 
     @Test
     fun success() {
-      val reason = AdjustmentReasonEntity.valid().copy(maxMinutesAllowed = 50)
+      val reason = AdjustmentReasonEntity.valid()
       val appointment = AppointmentEntity.valid()
       val id = UUID.randomUUID()
       val dateOfAdjustment = LocalDate.now().minusDays(3)
@@ -671,7 +671,7 @@ class AdjustmentServiceTest {
   @Nested
   inner class CreateAutomatedAdjustment {
 
-    private val reason = AdjustmentReasonEntity.valid().copy(maxMinutesAllowed = 180)
+    private val reason = AdjustmentReasonEntity.valid()
     private val appointment = AppointmentEntity.valid()
     private val request = CreateAdjustmentDto.valid().copy(
       taskId = null,
