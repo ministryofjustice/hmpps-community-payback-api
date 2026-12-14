@@ -262,20 +262,6 @@ abstract class AppointmentValidationService<T : AppointmentCommandDto, TContext 
         }
       }
     }
-
-    rule {
-      assume { _, ctx -> ctx.project != null }
-      assume { _, ctx -> ctx.pickUpLocation !is FindResult.None }
-      expect { _, ctx -> ctx.pickUpLocation is FindResult.Found }
-      otherwise {
-        this isError "UNKNOWN_PICKUP_LOCATION"
-        field = "$.pickUpLocationCode"
-        data {
-          "projectTeamCode" to { _, ctx -> ctx.project!!.teamCode }
-          "locationCode" to { value, ctx -> getPickUpLocationCode(value, ctx)!! }
-        }
-      }
-    }
   }
 
   protected abstract fun T.getProjectCode(ctx: TContext): String
@@ -366,7 +352,7 @@ class UpdateAppointmentValidationService(
 
   override fun getUpwDetailsId(value: UpdateAppointmentDto, ctx: Update): UnpaidWorkDetailsIdDto = UnpaidWorkDetailsIdDto(ctx.existingAppointment.offender.crn, ctx.existingAppointment.deliusEventNumber)
   override fun getProject(value: UpdateAppointmentDto, ctx: Update): ProjectDto? = projectService.getProject(value.resolveProjectCode(ctx.existingAppointment))
-  override fun getPickUpLocationCode(value: UpdateAppointmentDto, ctx: Update): String? = ctx.existingAppointment.pickUpData?.pickupLocation?.deliusCode
+  override fun getPickUpLocationCode(value: UpdateAppointmentDto, ctx: Update): String? = null
 
   override fun UpdateAppointmentDto.getProjectCode(ctx: AppointmentValidationContext.Update) = this.resolveProjectCode(ctx.existingAppointment)
   override fun UpdateAppointmentDto.getCrn(ctx: AppointmentValidationContext.Update) = ctx.existingAppointment.offender.crn
