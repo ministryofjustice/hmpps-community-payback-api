@@ -86,7 +86,7 @@ class AppointmentUpdateServiceTest {
         val captured = slot<NDUpdateAppointment>()
         every { communityPaybackAndDeliusClient.updateAppointment(any(), any(), capture(captured)) } returns Unit
 
-        service.updateAppointment(existingWithPickUp, updateRequest, TRIGGER)
+        service.updateAppointment(existingWithPickUp, updateRequest.copy(projectCode = newProject.projectCode), TRIGGER)
 
         return captured.captured
       }
