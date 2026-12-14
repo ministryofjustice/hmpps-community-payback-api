@@ -882,30 +882,6 @@ class CreateAppointmentValidationServiceTest {
   }
 
   @Nested
-  inner class PickUpLocation {
-    @Test
-    fun `has error when pickup location not found`() {
-      every { providerService.getPickupLocation(TeamId(PROVIDER_CODE, TEAM_CODE), PICK_UP_LOCATION_CODE) } returns null
-
-      val expectedErrors = listOf(
-        ValidationResultItem(
-          "$.pickUpLocationCode",
-          "UNKNOWN_PICKUP_LOCATION",
-          mapOf(
-            "projectTeamCode" to UpdateAppointmentValidationServiceTest.TEAM_CODE,
-            "locationCode" to UpdateAppointmentValidationServiceTest.PICK_UP_LOCATION_CODE,
-          ),
-        ),
-      )
-
-      val result = service.validate(baselineCreate, AppointmentValidationContext.Create())
-
-      assertThat(result).hasErrors(expectedErrors)
-      assertThat(result).hasNoWarnings()
-    }
-  }
-
-  @Nested
   inner class MinutesToCredit {
     @Test
     fun `has warning when time credited is more than total required time`() {

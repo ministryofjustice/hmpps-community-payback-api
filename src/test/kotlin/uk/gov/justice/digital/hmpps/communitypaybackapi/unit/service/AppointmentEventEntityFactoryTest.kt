@@ -221,6 +221,44 @@ class AppointmentEventEntityFactoryTest {
     }
 
     @Test
+    fun `submitted pickup location code is retained when the location is not found`() {
+      val result = factory.buildCreatedEvent(
+        AppointmentCreatedEvent(
+          appointmentEntity = AppointmentEntity.valid().copy(deliusId = 101L, id = ID),
+          trigger = AppointmentEventTrigger(
+            triggeredAt = TRIGGERED_AT,
+            triggerType = AppointmentEventTriggerType.SCHEDULING,
+            triggeredBy = TRIGGERED_BY,
+          ),
+          createDto = CreateAppointmentDto(
+            crn = "X12345",
+            deliusEventNumber = 48,
+            allocationId = null,
+            projectCode = PROJECT_CODE,
+            date = LocalDate.of(2014, 6, 7),
+            startTime = LocalTime.of(10, 1),
+            endTime = LocalTime.of(16, 3),
+            pickUpLocationCode = "UNKNOWN1",
+            pickUpTime = null,
+            contactOutcomeCode = null,
+            supervisorOfficerCode = null,
+            notes = null,
+            attendanceData = null,
+            alertActive = null,
+            sensitive = null,
+          ),
+          minutesToCredit = null,
+          project = PROJECT,
+          contactOutcome = null,
+          pickUpLocation = null,
+        ),
+      )
+
+      assertThat(result.pickupLocationCode).isEqualTo("UNKNOWN1")
+      assertThat(result.pickupLocationDescription).isNull()
+    }
+
+    @Test
     fun `use penaltyMinutes instead of penaltyTime if defined`() {
       val result = factory.buildCreatedEvent(
         AppointmentCreatedEvent(

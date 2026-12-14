@@ -146,7 +146,6 @@ class UpdateAppointmentValidationServiceTest {
       assertThat(result).hasNoWarnings()
 
       assertThat(ctx.project).isEqualTo(baselineProject)
-      assertThat(ctx.pickUpLocation).isEqualTo(FindResult.Found(baselinePickUpLocation))
       assertThat(ctx.contactOutcome).isEqualTo(FindResult.Found(baselineOutcome))
       assertThat(ctx.unpaidWorkDetails).isEqualTo(baselineUnpaidWorkDetails)
       assertThat(ctx.timeToCredit).isEqualTo(Duration.ofMinutes(60))
@@ -177,7 +176,6 @@ class UpdateAppointmentValidationServiceTest {
       assertThat(result).hasNoWarnings()
 
       assertThat(ctx.project).isEqualTo(baselineProject)
-      assertThat(ctx.pickUpLocation).isEqualTo(FindResult.Found(baselinePickUpLocation))
       assertThat(ctx.contactOutcome).isEqualTo(FindResult.Found(baselineOutcome))
       assertThat(ctx.unpaidWorkDetails).isEqualTo(baselineUnpaidWorkDetails)
       assertThat(ctx.timeToCredit).isEqualTo(Duration.ofMinutes(125))
@@ -1106,33 +1104,6 @@ class UpdateAppointmentValidationServiceTest {
 
       assertThat(result).hasNoErrors()
       assertThat(result).hasNoWarnings()
-    }
-
-    @Nested
-    inner class PickUpLocation {
-      @Test
-      fun `has error when pickup location not found`() {
-        every { providerService.getPickupLocation(TeamId(PROVIDER_CODE, TEAM_CODE), PICK_UP_LOCATION_CODE) } returns null
-
-        val expectedErrors = listOf(
-          ValidationResultItem(
-            "$.pickUpLocationCode",
-            "UNKNOWN_PICKUP_LOCATION",
-            mapOf(
-              "projectTeamCode" to TEAM_CODE,
-              "locationCode" to PICK_UP_LOCATION_CODE,
-            ),
-          ),
-        )
-
-        val result = service.validate(
-          value = baselineUpdate,
-          ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
-        )
-
-        assertThat(result).hasErrors(expectedErrors)
-        assertThat(result).hasNoWarnings()
-      }
     }
   }
 

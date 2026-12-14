@@ -22,6 +22,7 @@ class AppointmentUpdateService(
   private val appointmentEventService: AppointmentEventService,
   private val communityPaybackAndDeliusClient: CommunityPaybackAndDeliusClient,
   private val updateAppointmentValidationService: UpdateAppointmentValidationService,
+  private val projectService: ProjectService,
   private val springEventPublisher: SpringEventPublisher,
 ) {
   private companion object {
@@ -34,10 +35,11 @@ class AppointmentUpdateService(
     update: UpdateAppointmentDto,
     trigger: AppointmentEventTrigger,
   ): Validated<Unit> = getValidatedUpdate(existingAppointment, update).map { appointmentToUpdate ->
+    val existingAppointment = existingAppointment.withPickUpClearedIfTeamChanged(appointmentToUpdate!!)
     val appointmentEntity = appointmentRetrievalService.getOrCreateAppointmentEntity(existingAppointment)
 
     val updateEventDetails = AppointmentUpdatedEvent(
-      updateDto = appointmentToUpdate!!.dto,
+      updateDto = appointmentToUpdate.dto,
       project = appointmentToUpdate.ctx.project!!,
       pickUpLocation = appointmentToUpdate.ctx.pickUpLocation.value,
       contactOutcome = appointmentToUpdate.ctx.contactOutcome.value,
@@ -55,6 +57,25 @@ class AppointmentUpdateService(
     updateDelius(existingAppointment, appointmentToUpdate)
 
     springEventPublisher.publishEvent(updateEventDetails)
+  }
+
+  private fun AppointmentDto.withPickUpClearedIfTeamChanged(appointmentToUpdate: AppointmentToUpdate): AppointmentDto {
+    val newProject = appointmentToUpdate.ctx.project!!
+    if (newProject.projectCode == projectCode || pickUpData == null) return this
+
+    val existingTeamCode = projectService.getProject(projectCode)?.teamCode
+    return if (existingTeamCode != null && existingTeamCode != newProject.teamCode) {
+      copy(
+        pickUpData = pickUpData.copy(
+          location = null,
+          locationCode = null,
+          locationDescription = null,
+          pickupLocation = null,
+        ),
+      )
+    } else {
+      this
+    }
   }
 
   private fun getValidatedUpdate(

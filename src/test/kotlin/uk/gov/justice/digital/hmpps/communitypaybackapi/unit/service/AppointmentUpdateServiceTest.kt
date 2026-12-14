@@ -4,14 +4,18 @@ import io.mockk.every
 import io.mockk.impl.annotations.InjectMockKs
 import io.mockk.impl.annotations.RelaxedMockK
 import io.mockk.junit5.MockKExtension
+import io.mockk.slot
 import io.mockk.verify
+import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.CommunityPaybackAndDeliusClient
+import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDUpdateAppointment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResult
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.PickUpDataDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.ConflictException
@@ -23,6 +27,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentEvent
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentRetrievalService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentUpdateService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentValidationService
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ProjectService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.UpdateAppointmentValidationService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.SpringEventPublisher
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.ToAppointmentEntity.toAppointmentEntity
@@ -44,6 +49,9 @@ class AppointmentUpdateServiceTest {
   lateinit var updateAppointmentValidationService: UpdateAppointmentValidationService
 
   @RelaxedMockK
+  lateinit var projectService: ProjectService
+
+  @RelaxedMockK
   lateinit var springEventPublisher: SpringEventPublisher
 
   @InjectMockKs
@@ -60,6 +68,59 @@ class AppointmentUpdateServiceTest {
 
     val existingAppointment = AppointmentDto.valid().copy(id = DELIUS_APPOINTMENT_ID, projectCode = PROJECT_CODE)
     val updateRequest = UpdateAppointmentDto.valid().copy(deliusId = DELIUS_APPOINTMENT_ID)
+
+    @Nested
+    inner class PickUpLocation {
+      val existingWithPickUp = existingAppointment.copy(
+        pickUpData = PickUpDataDto.valid().copy(locationCode = "PICKUP1"),
+      )
+
+      private fun updateAndCaptureDeliusRequest(newProject: ProjectDto, existingProject: ProjectDto?): NDUpdateAppointment {
+        every { projectService.getProject(PROJECT_CODE) } returns existingProject
+        every { updateAppointmentValidationService.validate(any(), any()) } answers {
+          val ctx = it.invocation.args[1] as AppointmentValidationService.AppointmentValidationContext.Update
+          ctx.project = newProject
+          ValidationResult.success()
+        }
+        every { appointmentEventService.hasUpdateAlreadyBeenSent(any()) } returns false
+        val captured = slot<NDUpdateAppointment>()
+        every { communityPaybackAndDeliusClient.updateAppointment(any(), any(), capture(captured)) } returns Unit
+
+        service.updateAppointment(existingWithPickUp, updateRequest.copy(projectCode = newProject.projectCode), TRIGGER)
+
+        return captured.captured
+      }
+
+      @Test
+      fun `pickup location is cleared when the project team changes`() {
+        val result = updateAndCaptureDeliusRequest(
+          newProject = ProjectDto.valid().copy(projectCode = "NEWPROJ", teamCode = "TEAM2"),
+          existingProject = ProjectDto.valid().copy(projectCode = PROJECT_CODE, teamCode = "TEAM1"),
+        )
+
+        assertThat(result.pickUp?.location).isNull()
+      }
+
+      @Test
+      fun `pickup location is retained when the existing project cannot be found`() {
+        val result = updateAndCaptureDeliusRequest(
+          newProject = ProjectDto.valid().copy(projectCode = "NEWPROJ", teamCode = "TEAM2"),
+          existingProject = null,
+        )
+
+        assertThat(result.pickUp?.location?.code).isEqualTo("PICKUP1")
+      }
+
+      @Test
+      fun `pickup location is retained when the project changes but the team does not`() {
+        val result = updateAndCaptureDeliusRequest(
+          newProject = ProjectDto.valid().copy(projectCode = "NEWPROJ", teamCode = "TEAM1"),
+          existingProject = ProjectDto.valid().copy(projectCode = PROJECT_CODE, teamCode = "TEAM1"),
+        )
+
+        assertThat(result.pickUp?.location?.code).isEqualTo("PICKUP1")
+      }
+    }
 
     @Test
     fun `if there's no existing entries for the delius appointment ids, persist new entry, raise domain event and invoke update endpoint`() {
