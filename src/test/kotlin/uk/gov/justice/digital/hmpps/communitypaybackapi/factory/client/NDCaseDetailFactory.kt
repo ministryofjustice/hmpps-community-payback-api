@@ -19,10 +19,12 @@ fun NDCaseDetailsSummary.Companion.valid() = NDCaseDetailsSummary(
   unpaidWorkDetails = listOf(NDUpwDetails.valid()),
 )
 
-fun NDUpwDetails.Companion.valid() = NDUpwDetails(
+fun NDUpwDetails.Companion.valid(): NDUpwDetails = valid(List(Random.nextInt(1, 4)) { NDRequirementSubType.valid() })
+
+private fun valid(unpaidWorkRequirements: List<NDRequirementSubType>) = NDUpwDetails(
   eventNumber = Random.nextInt(1, 6),
   sentenceDate = randomPastLocalDate(),
-  requiredMinutes = Random.nextLong(100, 301),
+  requiredMinutes = unpaidWorkRequirements.sumOf { it.requiredMinutes!! },
   completedMinutes = Random.nextLong(150, 250),
   adjustments = Random.nextLong(25, 51),
   completedEteMinutes = Random.nextLong(10, 41),
@@ -33,7 +35,7 @@ fun NDUpwDetails.Companion.valid() = NDUpwDetails(
   upwStatus = String.random(10),
   referralDate = randomLocalDate(),
   convictionDate = randomLocalDate(),
-  unpaidWorkRequirements = listOf(NDRequirementSubType.valid()),
+  unpaidWorkRequirements = unpaidWorkRequirements,
 )
 
 fun NDUpwDetails.Companion.valid(ctx: ApplicationContext): NDUpwDetails {
@@ -41,9 +43,8 @@ fun NDUpwDetails.Companion.valid(ctx: ApplicationContext): NDUpwDetails {
   val scopes = repository.findAll()
   val eventOutcomeCode = scopes.first { it.scope == IncentivesSchemeEligibilityScope.OUTCOME && it.isEligible }.code
 
-  return NDUpwDetails.valid().copy(
+  return valid(listOf(NDRequirementSubType.valid(ctx))).copy(
     eventOutcomeCode = eventOutcomeCode,
-    unpaidWorkRequirements = listOf(NDRequirementSubType.valid(ctx)),
   )
 }
 
@@ -56,6 +57,7 @@ fun NDMainOffence.Companion.valid() = NDMainOffence(
 
 fun NDRequirementSubType.Companion.valid() = NDRequirementSubType(
   subType = NDCodeDescription.valid(),
+  requiredMinutes = Random.nextLong(100, 301),
 )
 
 fun NDRequirementSubType.Companion.valid(ctx: ApplicationContext): NDRequirementSubType {
