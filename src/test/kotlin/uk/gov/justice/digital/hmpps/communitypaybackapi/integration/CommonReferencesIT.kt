@@ -83,7 +83,6 @@ class CommonReferencesIT : IntegrationTestBase() {
         "D" to "For example, Scotland, the Channel Islands, Gibraltar or internationally",
         "C" to null,
       )
-      assertThat(result.adjustmentReasons).allMatch { it.maxMinutesAllowed == 180 }
     }
 
     @Test

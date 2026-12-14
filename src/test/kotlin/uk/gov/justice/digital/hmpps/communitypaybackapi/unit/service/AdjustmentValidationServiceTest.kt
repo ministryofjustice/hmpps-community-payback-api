@@ -56,7 +56,7 @@ class AdjustmentValidationServiceTest {
     val APPOINTMENT_ID: UUID = UUID.randomUUID()
   }
 
-  private val reason = AdjustmentReasonEntity.valid().copy(id = REASON_ID, maxMinutesAllowed = 180, needsLinkToAppointment = true)
+  private val reason = AdjustmentReasonEntity.valid().copy(id = REASON_ID, needsLinkToAppointment = true)
   private val baselineRequest = CreateAdjustmentDto.valid().copy(
     adjustmentReasonId = reason.id,
     minutes = 50,
@@ -152,35 +152,6 @@ class AdjustmentValidationServiceTest {
       AdjustmentValidationService.AdjustmentValidationContext(
         UNPAID_WORK_DETAILS,
         USERNAME,
-      ),
-    )
-
-    assertThat(result).hasError(expectedError)
-    assertThat(result).hasNoWarnings()
-  }
-
-  @Test
-  fun `If minutes more than allowed for adjustment reason return error`() {
-    every {
-      adjustmentReasonEntityRepository.findByIdOrNull(REASON_ID)
-    } returns reason.copy(maxMinutesAllowed = 50)
-    val expectedError = ValidationResultItem(
-      "$.minutes",
-      "EXCEEDS_MAXIMUM_ALLOWED_TIME",
-      mapOf(
-        "requestedMinutes" to 51,
-        "maxMinutesAllowed" to 50,
-        "reasonName" to reason.toDisplayString(),
-      ),
-    )
-
-    val result = service.validate(
-      baselineRequest.copy(
-        minutes = 51,
-      ),
-      AdjustmentValidationService.AdjustmentValidationContext(
-        upwDetailsId = UNPAID_WORK_DETAILS,
-        username = USERNAME,
       ),
     )
 

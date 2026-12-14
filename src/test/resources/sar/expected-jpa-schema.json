@@ -35,7 +35,6 @@
     "displayName": "String",
     "hintText": "String",
     "id": "UUID",
-    "maxMinutesAllowed": "int",
     "name": "String",
     "needsLinkToAppointment": "boolean",
     "rank": "int"

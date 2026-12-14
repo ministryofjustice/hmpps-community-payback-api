@@ -115,20 +115,6 @@ class AdjustmentValidationService(
     }
 
     rule {
-      assume { _, ctx -> ctx.reason != null }
-      expect { value, ctx -> value.minutes <= ctx.reason!!.maxMinutesAllowed }
-      otherwise {
-        this isError "EXCEEDS_MAXIMUM_ALLOWED_TIME"
-        field = "$.minutes"
-        data {
-          "requestedMinutes" to { value -> value.minutes }
-          "maxMinutesAllowed" to { _, ctx -> ctx.reason!!.maxMinutesAllowed }
-          "reasonName" to { _, ctx -> ctx.reason!!.toDisplayString() }
-        }
-      }
-    }
-
-    rule {
       expect { value -> value.adjustmentDate?.let { !LocalDate.now().isBefore(it) } }
       otherwise {
         this isError "ADJUSTMENT_DATE_IS_IN_FUTURE"
