@@ -34,7 +34,7 @@ class AppointmentEventEntityFactory(
       date = createAppointmentDto.date,
       startTime = createAppointmentDto.startTime,
       endTime = createAppointmentDto.endTime,
-      pickupLocationCode = details.pickUpLocation?.deliusCode,
+      pickupLocationCode = details.pickUpLocation?.deliusCode ?: createAppointmentDto.pickUpLocationCode,
       pickupLocationDescription = details.pickUpLocation?.description,
       pickupTime = createAppointmentDto.pickUpTime,
       contactOutcome = details.contactOutcome,

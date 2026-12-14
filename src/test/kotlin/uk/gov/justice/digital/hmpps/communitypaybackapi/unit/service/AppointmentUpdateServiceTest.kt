@@ -75,7 +75,7 @@ class AppointmentUpdateServiceTest {
         pickUpData = PickUpDataDto.valid().copy(locationCode = "PICKUP1"),
       )
 
-      private fun updateAndCaptureDeliusRequest(newProject: ProjectDto, existingProject: ProjectDto): NDUpdateAppointment {
+      private fun updateAndCaptureDeliusRequest(newProject: ProjectDto, existingProject: ProjectDto?): NDUpdateAppointment {
         every { projectService.getProject(PROJECT_CODE) } returns existingProject
         every { updateAppointmentValidationService.validate(any(), any()) } answers {
           val ctx = it.invocation.args[1] as AppointmentValidationService.AppointmentValidationContext.Update
@@ -99,6 +99,16 @@ class AppointmentUpdateServiceTest {
         )
 
         assertThat(result.pickUp?.location).isNull()
+      }
+
+      @Test
+      fun `pickup location is retained when the existing project cannot be found`() {
+        val result = updateAndCaptureDeliusRequest(
+          newProject = ProjectDto.valid().copy(projectCode = "NEWPROJ", teamCode = "TEAM2"),
+          existingProject = null,
+        )
+
+        assertThat(result.pickUp?.location?.code).isEqualTo("PICKUP1")
       }
 
       @Test
