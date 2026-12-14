@@ -42,6 +42,18 @@ class OffenderService(
     return null
   }
 
+  /** Uses one fresh summary for validation and internal name persistence, including limited cases. */
+  fun getUnpaidWorkDetailsWithName(upwDetailsId: UnpaidWorkDetailsIdDto): UnpaidWorkDetailsWithName? = try {
+    communityPaybackAndDeliusClient.getUpwDetailsSummary(upwDetailsId.crn, null).let { summary ->
+      UnpaidWorkDetailsWithName(
+        unpaidWorkDetails = summary.unpaidWorkDetails.firstOrNull { it.eventNumber == upwDetailsId.deliusEventNumber }?.toDto(),
+        offenderName = summary.case.toOffenderNameDto(),
+      )
+    }
+  } catch (_: WebClientResponseException.NotFound) {
+    null
+  }
+
   fun getNameIgnoringLimitedStatus(crn: String): OffenderNameDto? = try {
     communityPaybackAndDeliusClient.getUpwDetailsSummary(crn, null).case.toOffenderNameDto()
   } catch (_: WebClientResponseException.NotFound) {
@@ -57,3 +69,8 @@ class OffenderService(
     null
   }
 }
+
+data class UnpaidWorkDetailsWithName(
+  val unpaidWorkDetails: UnpaidWorkDetailsDto?,
+  val offenderName: OffenderNameDto,
+)

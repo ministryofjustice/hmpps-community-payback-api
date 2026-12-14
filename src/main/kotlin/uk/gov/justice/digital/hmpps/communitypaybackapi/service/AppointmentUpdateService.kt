@@ -36,7 +36,7 @@ class AppointmentUpdateService(
     trigger: AppointmentEventTrigger,
   ): Validated<Unit> = getValidatedUpdate(existingAppointment, update).map { appointmentToUpdate ->
     val existingAppointment = existingAppointment.withPickUpClearedIfTeamChanged(appointmentToUpdate!!)
-    val appointmentEntity = appointmentRetrievalService.getOrCreateAppointmentEntity(existingAppointment)
+    val appointmentEntity = appointmentRetrievalService.getOrCreateAppointmentEntity(existingAppointment, appointmentToUpdate!!.ctx.offenderName)
 
     val updateEventDetails = AppointmentUpdatedEvent(
       updateDto = appointmentToUpdate.dto,

@@ -8,6 +8,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Valida
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentCommandDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.OffenderNameDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.PickUpLocationDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectTypeGroupDto
@@ -46,6 +47,8 @@ abstract class AppointmentValidationService<T : AppointmentCommandDto, TContext 
     class Create : AppointmentValidationContext()
 
     class Update(val existingAppointment: AppointmentDto) : AppointmentValidationContext() {
+      var offenderName: OffenderNameDto? = null
+
       override val appointmentTimeAlreadyCredited: Duration
         get() = existingAppointment.minutesCredited?.let { Duration.ofMinutes(it) } ?: Duration.ZERO
     }
@@ -82,7 +85,7 @@ abstract class AppointmentValidationService<T : AppointmentCommandDto, TContext 
     }
 
     ctx.contactOutcome = findContactOutcome(value.contactOutcomeCode)
-    ctx.unpaidWorkDetails = offenderService.getUnpaidWorkDetails(upwDetailsId)
+    configureUnpaidWorkDetails(upwDetailsId, ctx)
     ctx.timeToCredit = appointmentCalculationService.minutesToCredit(
       contactOutcome = ctx.contactOutcome.value,
       startTime = value.startTime,
@@ -288,6 +291,10 @@ abstract class AppointmentValidationService<T : AppointmentCommandDto, TContext 
   private val TContext.remainingEteTime: Duration
     get() = Duration.ofMinutes(unpaidWorkDetails!!.remainingEteMinutes) + appointmentTimeAlreadyCredited
 
+  protected open fun configureUnpaidWorkDetails(upwDetailsId: UnpaidWorkDetailsIdDto, ctx: TContext) {
+    ctx.unpaidWorkDetails = offenderService.getUnpaidWorkDetails(upwDetailsId)
+  }
+
   protected abstract fun getUpwDetailsId(value: T, ctx: TContext): UnpaidWorkDetailsIdDto
   protected abstract fun getProject(value: T, ctx: TContext): ProjectDto?
   protected abstract fun getPickUpLocationCode(value: T, ctx: TContext): String?
@@ -348,6 +355,12 @@ class UpdateAppointmentValidationService(
         field = "$.sensitive"
       }
     }
+  }
+
+  override fun configureUnpaidWorkDetails(upwDetailsId: UnpaidWorkDetailsIdDto, ctx: Update) {
+    val details = offenderService.getUnpaidWorkDetailsWithName(upwDetailsId)
+    ctx.unpaidWorkDetails = details?.unpaidWorkDetails
+    ctx.offenderName = details?.offenderName
   }
 
   override fun getUpwDetailsId(value: UpdateAppointmentDto, ctx: Update): UnpaidWorkDetailsIdDto = UnpaidWorkDetailsIdDto(ctx.existingAppointment.offender.crn, ctx.existingAppointment.deliusEventNumber)
