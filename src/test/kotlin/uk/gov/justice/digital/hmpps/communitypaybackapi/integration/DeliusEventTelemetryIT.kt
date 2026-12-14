@@ -63,6 +63,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.integration.wiremock.Com
 import uk.gov.justice.digital.hmpps.communitypaybackapi.listener.EducationCourseCompletionMessage
 import uk.gov.justice.digital.hmpps.communitypaybackapi.listener.EducationCourseMessageAttributes
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentIdGenerator
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentIdGenerator.ManualAdjustmentProperties
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentCreationService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentEventTrigger
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentIdGenerator
@@ -241,7 +242,7 @@ class DeliusEventTelemetryIT : IntegrationTestBase() {
     ).persist(ctx)
 
     val adjustmentId = UUID.randomUUID()
-    doReturn(adjustmentId).whenever(adjustmentIdGenerator).generateId(any<CreateAdjustmentDto>())
+    doReturn(adjustmentId).whenever(adjustmentIdGenerator).generateId(any<ManualAdjustmentProperties>())
 
     CommunityPaybackAndDeliusMockServer.setupGetUpwDetailsSummaryResponse(
       crn = CRN,
@@ -261,6 +262,7 @@ class DeliusEventTelemetryIT : IntegrationTestBase() {
 
     webTestClient.post()
       .uri("/admin/offenders/$CRN/unpaid-work-details/$EVENT_NUMBER/adjustments")
+      .header("Idempotency-Key", UUID.randomUUID().toString())
       .addAdminUiAuthHeader("theusername")
       .contentType(MediaType.APPLICATION_JSON)
       .bodyValue(

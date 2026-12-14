@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ApiResponseEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ErrorResponse
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.badRequest
 import uk.gov.justice.digital.hmpps.communitypaybackapi.controller.internal.notFound
@@ -23,6 +24,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentEvent
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ContextService
 import java.time.OffsetDateTime
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ApiResponse as ApiResponseBody
 
 @SupervisorUiController
 @RequestMapping(
@@ -101,7 +103,7 @@ class SupervisorAppointmentsController(
     @PathVariable projectCode: String,
     @PathVariable deliusAppointmentId: Long,
     @RequestBody update: UpdateAppointmentDto,
-  ) {
+  ): ApiResponseEntity<Unit> {
     if (update.deliusId != deliusAppointmentId) {
       badRequest("ID in URL should match ID in payload")
     }
@@ -109,7 +111,7 @@ class SupervisorAppointmentsController(
     val id = DeliusAppointmentIdDto(projectCode, deliusAppointmentId)
     val existingAppointment = appointmentService.getAppointment(id) ?: notFound("Appointment", id)
 
-    appointmentService.updateAppointment(
+    val updatedAppointment = appointmentService.updateAppointment(
       existingAppointment = existingAppointment,
       update = update,
       trigger = AppointmentEventTrigger(
@@ -118,6 +120,8 @@ class SupervisorAppointmentsController(
         triggeredBy = contextService.getUserName(),
       ),
     )
+
+    return ApiResponseBody.fromValidated(updatedAppointment).toResponseEntity()
   }
 
   @PutMapping(

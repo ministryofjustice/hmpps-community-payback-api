@@ -13,7 +13,7 @@ object OAuthTokenProvider {
   private val httpClient: HttpClient = HttpClient.newHttpClient()
   private val logger = LoggerFactory.getLogger(OAuthTokenProvider::class.java)
 
-  fun fetchAccessToken(isSupervisor: Boolean = false): String? {
+  fun fetchAccessToken(isSupervisor: Boolean = false, username: String? = null): String? {
     val clientIdEnv = if (isSupervisor) "SUPERVISOR_CLIENT_ID" else "CLIENT_ID"
     val clientSecretEnv = if (isSupervisor) "SUPERVISOR_CLIENT_SECRET" else "CLIENT_SECRET"
 
@@ -25,12 +25,13 @@ object OAuthTokenProvider {
     if (clientId.isBlank() || clientSecret.isBlank()) {
       if (isSupervisor) {
         // Fallback to standard client if supervisor client is not configured
-        return fetchAccessToken(false)
+        return fetchAccessToken(false, username)
       }
       throw IllegalStateException("Client credentials not configured - $clientIdEnv and $clientSecretEnv must be provided")
     }
 
-    val url = "$authBaseUrl/oauth/token?grant_type=$encodedGrantType"
+    val usernameParam = username?.let { "&username=${URLEncoder.encode(it, StandardCharsets.UTF_8)}" } ?: ""
+    val url = "$authBaseUrl/oauth/token?grant_type=$encodedGrantType$usernameParam"
     val basic = Base64.getEncoder().encodeToString("$clientId:$clientSecret".toByteArray(StandardCharsets.UTF_8))
 
     logger.debug("[GATLING][Auth] Fetching access token from $url, with Basic auth $basic for client $clientIdEnv")

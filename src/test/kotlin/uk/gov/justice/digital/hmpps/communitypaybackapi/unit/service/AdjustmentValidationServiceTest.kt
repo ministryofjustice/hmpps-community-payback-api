@@ -25,6 +25,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.OffenderService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.unit.common.validation.hasError
 import uk.gov.justice.digital.hmpps.communitypaybackapi.unit.common.validation.hasNoErrors
 import uk.gov.justice.digital.hmpps.communitypaybackapi.unit.common.validation.hasNoWarnings
+import uk.gov.justice.digital.hmpps.communitypaybackapi.unit.common.validation.hasWarning
 import java.time.LocalDate
 import java.util.UUID
 
@@ -64,6 +65,8 @@ class AdjustmentValidationServiceTest {
 
   @BeforeEach
   fun setupBaselineMocks() {
+    every { offenderService.ensureUnpaidWorkDetailsExist(UNPAID_WORK_DETAILS, USERNAME) } returns UnpaidWorkDetailsDto.valid()
+
     every {
       adjustmentReasonEntityRepository.findByIdOrNull(REASON_ID)
     } returns reason
@@ -186,14 +189,14 @@ class AdjustmentValidationServiceTest {
   }
 
   @Test
-  fun `If minutes more than remaining time required return error`() {
+  fun `If minutes more than remaining time required return warning`() {
     val details = UnpaidWorkDetailsDto.valid().copy(
       requiredMinutes = 240,
       completedMinutes = 120,
       adjustments = 0,
     )
     every { offenderService.ensureUnpaidWorkDetailsExist(any(), any()) } returns details
-    val expectedError = ValidationResultItem(
+    val expectedWarning = ValidationResultItem(
       "$.minutes",
       "EXCEEDS_REMAINING_REQUIREMENT_TIME",
       mapOf(
@@ -212,8 +215,8 @@ class AdjustmentValidationServiceTest {
       ),
     )
 
-    assertThat(result).hasError(expectedError)
-    assertThat(result).hasNoWarnings()
+    assertThat(result).hasNoErrors()
+    assertThat(result).hasWarning(expectedWarning)
   }
 
   @Test

@@ -8,9 +8,11 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
+import org.springframework.http.HttpStatusCode
 import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.web.bind.MethodArgumentNotValidException
@@ -31,6 +33,63 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.valid
 import java.util.stream.Stream
 
 class ApiResponseTest {
+  @Nested
+  inner class ToResponseEntity {
+    @ParameterizedTest
+    @EnumSource(HttpStatus::class, names = ["OK", "CREATED", "ACCEPTED"])
+    fun `a successful response returns the expected content`(status: HttpStatus) {
+      val content = AdjustmentDto.valid()
+
+      val responseEntity = ApiResponse.SuccessResponse(content, status).toResponseEntity()
+
+      assertThat(responseEntity.statusCode).isEqualTo(HttpStatusCode.valueOf(status.value()))
+      assertThat(responseEntity.body).isNotNull
+      assertThat(responseEntity.body!!.content).isEqualTo(content)
+      assertThat(responseEntity.body!!.errors).isEmpty()
+    }
+
+    @Test
+    fun `a successful response configures the headers when a closure is provided`() {
+      val content = AdjustmentDto.valid()
+
+      val responseEntity = ApiResponse.SuccessResponse(content).toResponseEntity { _, headers ->
+        headers.add("X-Extra-Header", "Header-Value")
+      }
+
+      assertThat(responseEntity.statusCode).isEqualTo(HttpStatus.OK)
+      assertThat(responseEntity.headers.get("X-Extra-Header")).isEqualTo(listOf("Header-Value"))
+    }
+
+    @ParameterizedTest
+    @EnumSource(HttpStatus::class, names = ["BAD_REQUEST", "CONFLICT", "UNPROCESSABLE_ENTITY"])
+    fun `an error response returns the expected content`(status: HttpStatus) {
+      val errors = listOf(
+        ApiResponseIssue("$.reasonCode", "UNKNOWN_REASON_CODE", emptyMap()),
+      )
+
+      val responseEntity = ApiResponse.ErrorResponse<AdjustmentDto>(errors, status).toResponseEntity()
+
+      assertThat(responseEntity.statusCode).isEqualTo(HttpStatusCode.valueOf(status.value()))
+      assertThat(responseEntity.body).isNotNull
+      assertThat(responseEntity.body!!.content).isNull()
+      assertThat(responseEntity.body!!.errors).isEqualTo(errors)
+    }
+
+    @Test
+    fun `an error response configures the headers when a closure is provided`() {
+      val errors = listOf(
+        ApiResponseIssue("$.reasonCode", "UNKNOWN_REASON_CODE", emptyMap()),
+      )
+
+      val responseEntity = ApiResponse.ErrorResponse<AdjustmentDto>(errors).toResponseEntity { _, headers ->
+        headers.add("X-Extra-Header", "Header-Value")
+      }
+
+      assertThat(responseEntity.statusCode).isEqualTo(HttpStatus.BAD_REQUEST)
+      assertThat(responseEntity.headers.get("X-Extra-Header")).isEqualTo(listOf("Header-Value"))
+    }
+  }
+
   @Nested
   inner class SuccessResponse {
     @Test

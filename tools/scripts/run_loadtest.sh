@@ -10,14 +10,17 @@ set -euo pipefail
 #   - ./gradlew present and executable in this project
 #
 # Usage examples:
+#   # One journey at its own default load (about 4 NDelius requests a second, ~5 minutes)
 #   ./run_gatling.sh --env dev \
-#     --nothing-for 5 \
-#     --at-once-users 20 \
-#     --ramp-users 50 \
-#     --ramp-users-during 60 \
-#     --constant-users-per-sec 20 \
-#     --constant-users-per-sec-during 30 \
-#     --simulation uk.gov.justice.digital.hmpps.communitypayback.simulations.api.HealthSimulation
+#     --simulation uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.CaseAdminGroupSessionsJourneySimulation
+#
+#   # 40% more than the default load (about 5.6 NDelius requests a second)
+#   ./run_gatling.sh --env dev --load-multiplier 1.4 \
+#     --simulation uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.SupervisorGroupSessionJourneySimulation
+#
+#   # Half the default load
+#   ./run_gatling.sh --env dev --load-multiplier 0.5 \
+#     --simulation uk.gov.justice.digital.hmpps.communitypayback.simulations.journeys.SupervisorGroupSessionJourneySimulation
 #
 #   # If you prefer to pass clientId/clientSecret directly (skips kubectl/jq):
 #   ./run_gatling.sh --env dev --client-id xxx --client-secret yyy
@@ -30,13 +33,18 @@ set -euo pipefail
 # ------------------------------------------------------------------------------
 
 # ---------- defaults (you can override via flags) ----------
+# Load settings left empty use each simulation's own default (see ScenarioConfig.kt): about 4 NDelius
+# requests a second, like the April 2026 '300' runs. Delius in dev can only take a limited load: 2 users
+# a second on the supervisor journey (~26 NDelius requests a second) took dev down, so raise these with care.
 ENV_NAME="dev"
-NOTHING_FOR="5"
-AT_ONCE_USERS="20"
-RAMP_USERS="50"
-RAMP_USERS_DURING="60"
-CONSTANT_USERS_PER_SEC="20"
-CONSTANT_USERS_PER_SEC_DURING="30"
+NOTHING_FOR=""
+AT_ONCE_USERS=""
+RAMP_USERS=""
+RAMP_USERS_DURING=""
+CONSTANT_USERS_PER_SEC=""
+CONSTANT_USERS_PER_SEC_DURING=""
+MAX_DURATION_SECONDS=""
+LOAD_MULTIPLIER=""
 SIMULATION_FQN=""        # empty means "run all simulations"
 CLIENT_ID=""
 CLIENT_SECRET=""
@@ -51,12 +59,16 @@ Usage: run_gatling.sh [options]
 
 Options:
   --env <name>                          Environment name (e.g., dev, preprod, prod). Default: dev
+  Load settings default to each simulation's own values (about 4 NDelius requests a second):
+  --load-multiplier <x>                 -PloadMultiplier: scales the simulation's default ramp and rate, e.g. 1.4
+                                        for 40% more users in the same time. The options below win over it. Default: 1
   --nothing-for <seconds>               -PnothingFor (delay before starting). Default: 5
-  --at-once-users <n>                   -PatOnceUsers. Default: 20
-  --ramp-users <n>                      -PrampUsers. Default: 50
-  --ramp-users-during <seconds>         -PrampUsersDuring. Default: 60
-  --constant-users-per-sec <n>          -PconstantUsersPerSec. Default: 20
-  --constant-users-per-sec-during <s>   -PconstantUsersPerSecDuring. Default: 30
+  --at-once-users <n>                   -PatOnceUsers. Default: 1
+  --ramp-users <n>                      -PrampUsers. Default: the simulation's rate x 90
+  --ramp-users-during <seconds>         -PrampUsersDuring. Default: 90
+  --constant-users-per-sec <n>          -PconstantUsersPerSec. Default: the simulation's own (0.25 to 0.67)
+  --constant-users-per-sec-during <s>   -PconstantUsersPerSecDuring. Default: 200
+  --max-duration-seconds <s>            -PmaxDurationSeconds (stops the run). Default: the load time plus 60
   --simulation <FQN>                    Fully-qualified simulation class; if omitted, all simulations run
   --client-id <id>                      Optional: override clientId (skip fetching from Kubernetes)
   --client-secret <secret>              Optional: override clientSecret (skip fetching from Kubernetes)
@@ -74,6 +86,8 @@ while [[ $# -gt 0 ]]; do
     --ramp-users-during) RAMP_USERS_DURING="${2:-}"; shift 2 ;;
     --constant-users-per-sec) CONSTANT_USERS_PER_SEC="${2:-}"; shift 2 ;;
     --constant-users-per-sec-during) CONSTANT_USERS_PER_SEC_DURING="${2:-}"; shift 2 ;;
+    --max-duration-seconds) MAX_DURATION_SECONDS="${2:-}"; shift 2 ;;
+    --load-multiplier) LOAD_MULTIPLIER="${2:-}"; shift 2 ;;
     --simulation) SIMULATION_FQN="${2:-}"; shift 2 ;;
     --client-id) CLIENT_ID="${2:-}"; shift 2 ;;
     --client-secret) CLIENT_SECRET="${2:-}"; shift 2 ;;
@@ -130,6 +144,8 @@ GRADLE_ARGS=(
   "-PrampUsersDuring=${RAMP_USERS_DURING}"
   "-PconstantUsersPerSec=${CONSTANT_USERS_PER_SEC}"
   "-PconstantUsersPerSecDuring=${CONSTANT_USERS_PER_SEC_DURING}"
+  "-PmaxDurationSeconds=${MAX_DURATION_SECONDS}"
+  "-PloadMultiplier=${LOAD_MULTIPLIER}"
   "-PCLIENT_ID=${CLIENT_ID}"
   "-PCLIENT_SECRET=${CLIENT_SECRET}"
   "-PSUPERVISOR_CLIENT_ID=${SUPERVISOR_CLIENT_ID}"

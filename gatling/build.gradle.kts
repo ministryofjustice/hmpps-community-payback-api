@@ -37,6 +37,8 @@ tasks.register<Exec>("gatlingRunCi") {
   val rampUsersDuring = (project.findProperty("rampUsersDuring") as String?)
   val constantUsersPerSec = (project.findProperty("constantUsersPerSec") as String?)
   val constantUsersPerSecDuring = (project.findProperty("constantUsersPerSecDuring") as String?)
+  val maxDurationSeconds = (project.findProperty("maxDurationSeconds") as String?)
+  val loadMultiplier = (project.findProperty("loadMultiplier") as String?)
   val clientId = (project.findProperty("CLIENT_ID") as String?)
   val clientSecret = (project.findProperty("CLIENT_SECRET") as String?)
   val supervisorClientId = (project.findProperty("SUPERVISOR_CLIENT_ID") as String?)
@@ -45,12 +47,15 @@ tasks.register<Exec>("gatlingRunCi") {
 
   val apiUrl = "https://community-payback-api-$envName.hmpps.service.justice.gov.uk"
 
-  environment("NOTHING_FOR", nothingFor ?: "5")
-  environment("AT_ONCE_USERS", atOnceUsers ?: "10")
-  environment("RAMP_USERS", rampUsers ?: "50")
-  environment("RAMP_USERS_DURING", rampUsersDuring ?: "30")
-  environment("CONSTANT_USERS_PER_SEC", constantUsersPerSec ?: "10.0")
-  environment("CONSTANT_USERS_PER_SEC_DURING", constantUsersPerSecDuring ?: "60")
+  // Empty means 'use the simulation's own default' (see ScenarioConfig)
+  environment("NOTHING_FOR", nothingFor ?: "")
+  environment("AT_ONCE_USERS", atOnceUsers ?: "")
+  environment("RAMP_USERS", rampUsers ?: "")
+  environment("RAMP_USERS_DURING", rampUsersDuring ?: "")
+  environment("CONSTANT_USERS_PER_SEC", constantUsersPerSec ?: "")
+  environment("CONSTANT_USERS_PER_SEC_DURING", constantUsersPerSecDuring ?: "")
+  environment("MAX_DURATION_SECONDS", maxDurationSeconds ?: "")
+  environment("LOAD_MULTIPLIER", loadMultiplier ?: "")
 
   environment("API_URL", apiUrl)
   environment("CLIENT_ID", clientId ?: "")
