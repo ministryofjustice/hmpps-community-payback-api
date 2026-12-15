@@ -865,7 +865,7 @@ class CreateAppointmentValidationServiceTest {
 
       val expectedErrors = listOf(
         ValidationResultItem(
-          "$..[\"startTime\", \"endTime\", \"penaltyMinutes\"]",
+          """$..["startTime", "endTime", "penaltyMinutes"]""",
           "CREDITED_ETE_TIME_EXCEEDS_REMAINING_ETE_TIME",
           mapOf(
             "timeToCredit" to Duration.ofMinutes(61),
@@ -895,7 +895,7 @@ class CreateAppointmentValidationServiceTest {
 
       val expectedWarnings = listOf(
         ValidationResultItem(
-          "$..[\"startTime\", \"endTime\", \"penaltyMinutes\"]",
+          """$..["startTime", "endTime", "penaltyMinutes"]""",
           "CREDITED_TIME_EXCEEDS_REMAINING_REQUIREMENT_TIME",
           mapOf(
             "timeToCredit" to Duration.ofMinutes(61),
@@ -922,7 +922,7 @@ class CreateAppointmentValidationServiceTest {
 
       val expectedWarnings = listOf(
         ValidationResultItem(
-          "$..[\"startTime\", \"endTime\", \"penaltyMinutes\"]",
+          """$..["startTime", "endTime", "penaltyMinutes"]""",
           "CREDITED_TIME_EXCEEDS_REMAINING_REQUIREMENT_TIME",
           mapOf(
             "timeToCredit" to Duration.ofMinutes(61),
@@ -949,7 +949,7 @@ class CreateAppointmentValidationServiceTest {
 
       val expectedWarnings = listOf(
         ValidationResultItem(
-          "$..[\"startTime\", \"endTime\", \"penaltyMinutes\"]",
+          """$..["startTime", "endTime", "penaltyMinutes"]""",
           "CREDITED_TIME_EXCEEDS_REMAINING_REQUIREMENT_TIME",
           mapOf(
             "timeToCredit" to Duration.ofMinutes(61),

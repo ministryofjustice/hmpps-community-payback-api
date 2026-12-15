@@ -12,7 +12,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
-import org.springframework.data.repository.findByIdOrNull
 import tools.jackson.core.exc.UnexpectedEndOfInputException
 import tools.jackson.databind.json.JsonMapper
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.FormKeyDto
@@ -20,6 +19,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.FormCacheEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.FormCacheEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.FormCacheId
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.FormService
+import java.util.Optional
 
 @ExtendWith(MockKExtension::class)
 class FormServiceTest {
@@ -42,11 +42,12 @@ class FormServiceTest {
     @Test
     fun `returns stored json when found`() {
       val json = """{"key":"value"}"""
-      every { repository.findByIdOrNull(FormCacheId(id, formType)) } returns FormCacheEntity(
+      val entry = FormCacheEntity(
         formId = id,
         formType = formType,
         formData = json,
       )
+      every { repository.findById(FormCacheId(id, formType)) } returns Optional.of(entry)
 
       val result = service.get(FormKeyDto(formType, id))
 
@@ -55,7 +56,7 @@ class FormServiceTest {
 
     @Test
     fun `returns null when missing`() {
-      every { repository.findByIdOrNull(FormCacheId(id, formType)) } returns null
+      every { repository.findById(FormCacheId(id, formType)) } returns Optional.empty()
 
       val result = service.get(FormKeyDto(formType, id))
 
@@ -68,7 +69,7 @@ class FormServiceTest {
 
     @Test
     fun `create entry if it doesn't exist`() {
-      every { repository.findByIdOrNull(FormCacheId(id, formType)) } returns null
+      every { repository.findById(FormCacheId(id, formType)) } returns Optional.empty()
 
       val slotEntity: CapturingSlot<FormCacheEntity> = slot()
       every { repository.save(capture(slotEntity)) } returnsArgument 0
@@ -90,7 +91,7 @@ class FormServiceTest {
         formData = "{ }",
       )
 
-      every { repository.findByIdOrNull(FormCacheId(id, formType)) } returns existingEntry
+      every { repository.findById(FormCacheId(id, formType)) } returns Optional.of(existingEntry)
       every { repository.save(existingEntry) } returnsArgument 0
 
       val updatedJson = """{"a":1}"""

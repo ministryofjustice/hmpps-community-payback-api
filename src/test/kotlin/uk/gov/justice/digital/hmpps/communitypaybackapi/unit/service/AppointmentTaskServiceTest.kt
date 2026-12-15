@@ -17,7 +17,6 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.PageRequest
-import org.springframework.data.repository.findByIdOrNull
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentTaskSummaryDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectDto
@@ -48,6 +47,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.Appointm
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.temporal.ChronoUnit
+import java.util.Optional
 import java.util.UUID
 
 @ExtendWith(MockKExtension::class)
@@ -341,7 +341,7 @@ class AppointmentTaskServiceTest {
     fun `throw exception if task not found`() {
       val taskId = UUID.randomUUID()
 
-      every { appointmentTaskEntityRepository.findByIdOrNull(taskId) } returns null
+      every { appointmentTaskEntityRepository.findById(taskId) } returns Optional.empty()
 
       assertThatThrownBy {
         service.completeTask(taskId)
@@ -352,7 +352,7 @@ class AppointmentTaskServiceTest {
     fun `complete task`() {
       val task = AppointmentTaskEntity.validPending()
 
-      every { appointmentTaskEntityRepository.findByIdOrNull(task.id) } returns task
+      every { appointmentTaskEntityRepository.findById(task.id) } returns Optional.of(task)
       every { contextService.getUserName() } returns "currentUsername"
       every { appointmentTaskEntityRepository.save(any()) } returnsArgument 0
 

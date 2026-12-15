@@ -43,5 +43,9 @@ fun <T : Any, TContext : ValidationContext<T>> T.validate(validator: ValidatorWi
 
 class ValidatedException(val validated: Validated<*>) : RuntimeException() {
   override val message: String
-    get() = "Validation failed.\n\nErrors: ${validated.result.errors}\n\nWarnings: ${validated.result.warnings}"
+    get() = listOf(
+      "Validation failed.",
+      "Errors: ${validated.result.errors}",
+      "Warnings: ${validated.result.warnings}",
+    ).joinToString("\n\n")
 }

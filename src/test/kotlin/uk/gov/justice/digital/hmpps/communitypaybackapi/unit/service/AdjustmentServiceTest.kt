@@ -22,7 +22,6 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.junit.jupiter.params.support.ParameterDeclarations
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
-import org.springframework.data.repository.findByIdOrNull
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.CommunityPaybackAndDeliusClient
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDAdjustment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDAdjustmentPostResponse
@@ -315,7 +314,7 @@ class AdjustmentServiceTest {
     @BeforeEach
     fun setUp() {
       every { adjustmentEntityRepository.findByDeliusId(adjustment.id) } returns null
-      every { adjustmentEntityRepository.findByIdOrNull(any()) } returns null
+      every { adjustmentEntityRepository.findById(any()) } returns Optional.empty()
       every { adjustmentEventEntityRepository.findByDeliusAdjustmentIdAndEventType(adjustment.id, AdjustmentEventType.CREATE) } returns null
       every { communityPaybackAndDeliusClient.getAdjustments(CRN, EVENT_NUMBER) } returns NDAdjustmentResponse(listOf(adjustment))
       every { adjustmentReasonEntityRepository.findByDeliusCode(reason.deliusCode) } returns reason
@@ -429,7 +428,7 @@ class AdjustmentServiceTest {
     @Test
     fun `rejects a Delius reference owned by a different local adjustment`() {
       every { communityPaybackAndDeliusClient.getAdjustments(CRN, EVENT_NUMBER) } returns NDAdjustmentResponse(listOf(adjustment.copy(reference = reference)))
-      every { adjustmentEntityRepository.findByIdOrNull(reference) } returns savedAdjustment.copy(deliusId = adjustment.id + 1)
+      every { adjustmentEntityRepository.findById(reference) } returns Optional.of(savedAdjustment.copy(deliusId = adjustment.id + 1))
 
       assertThatThrownBy { importAdjustment() }
         .isInstanceOf(ConflictException::class.java)
@@ -855,14 +854,14 @@ class AdjustmentServiceTest {
 
     @BeforeEach
     fun setUp() {
-      every { adjustmentEntityRepository.findByIdOrNull(any()) } returns null
+      every { adjustmentEntityRepository.findById(any()) } returns Optional.empty()
     }
 
     @Test
     fun success() {
       val adjustmentId = UUID.randomUUID()
       val expectedEvent = AdjustmentEventEntity.valid().copy(id = adjustmentId, eventType = AdjustmentEventType.CREATE)
-      every { adjustmentEventEntityRepository.findByIdOrNull(adjustmentId) } returns expectedEvent
+      every { adjustmentEventEntityRepository.findById(adjustmentId) } returns Optional.of(expectedEvent)
 
       val expectedId = UUID.randomUUID()
       every { adjustmentIdGenerator.generateId(DeleteAdjustmentProperties(adjustmentId)) } returns expectedId
@@ -872,7 +871,7 @@ class AdjustmentServiceTest {
       assertThat(result).isEqualTo(DeleteAdjustmentResult.Success)
 
       verifyOrder {
-        adjustmentEventEntityRepository.findByIdOrNull(adjustmentId)
+        adjustmentEventEntityRepository.findById(adjustmentId)
 
         communityPaybackAndDeliusClient.deleteAdjustment(adjustmentId)
       }
@@ -896,7 +895,7 @@ class AdjustmentServiceTest {
     fun `records the provided trigger type on the adjustment deleted event`() {
       val adjustmentId = UUID.randomUUID()
       val createEvent = AdjustmentEventEntity.valid().copy(id = adjustmentId, eventType = AdjustmentEventType.CREATE)
-      every { adjustmentEventEntityRepository.findByIdOrNull(adjustmentId) } returns createEvent
+      every { adjustmentEventEntityRepository.findById(adjustmentId) } returns Optional.of(createEvent)
 
       val expectedId = UUID.randomUUID()
       every { adjustmentIdGenerator.generateId(DeleteAdjustmentProperties(adjustmentId)) } returns expectedId
@@ -933,8 +932,8 @@ class AdjustmentServiceTest {
         appointment = null,
       )
       val eventId = UUID.randomUUID()
-      every { adjustmentEntityRepository.findByIdOrNull(adjustment.id) } returns adjustment
-      every { adjustmentEventEntityRepository.findByIdOrNull(adjustment.id) } returns null
+      every { adjustmentEntityRepository.findById(adjustment.id) } returns Optional.of(adjustment)
+      every { adjustmentEventEntityRepository.findById(adjustment.id) } returns Optional.empty()
       every { adjustmentIdGenerator.generateId(DeleteAdjustmentProperties(adjustment.id)) } returns eventId
 
       assertThat(service.deleteAdjustment(adjustment.id, USERNAME)).isEqualTo(DeleteAdjustmentResult.Success)
@@ -959,7 +958,7 @@ class AdjustmentServiceTest {
     @Test
     fun `returns not found if no entity with correct ID is in repository`() {
       val adjustmentId = UUID.randomUUID()
-      every { adjustmentEventEntityRepository.findByIdOrNull(adjustmentId) } returns null
+      every { adjustmentEventEntityRepository.findById(adjustmentId) } returns Optional.empty()
 
       val expectedId = UUID.randomUUID()
       every { adjustmentIdGenerator.generateId(DeleteAdjustmentProperties(adjustmentId)) } returns expectedId
@@ -979,7 +978,7 @@ class AdjustmentServiceTest {
     fun `returns not found if upstream client returns 404`() {
       val adjustmentId = UUID.randomUUID()
       val expectedEvent = AdjustmentEventEntity.valid().copy(id = adjustmentId, eventType = AdjustmentEventType.CREATE)
-      every { adjustmentEventEntityRepository.findByIdOrNull(adjustmentId) } returns expectedEvent
+      every { adjustmentEventEntityRepository.findById(adjustmentId) } returns Optional.of(expectedEvent)
 
       val expectedId = UUID.randomUUID()
       every { adjustmentIdGenerator.generateId(DeleteAdjustmentProperties(adjustmentId)) } returns expectedId
@@ -991,7 +990,7 @@ class AdjustmentServiceTest {
       assertThat(result).isEqualTo(DeleteAdjustmentResult.NotFound)
 
       verifyOrder {
-        adjustmentEventEntityRepository.findByIdOrNull(adjustmentId)
+        adjustmentEventEntityRepository.findById(adjustmentId)
 
         communityPaybackAndDeliusClient.deleteAdjustment(adjustmentId)
       }
@@ -1005,7 +1004,7 @@ class AdjustmentServiceTest {
     fun `returns failure if upstream client returns error response`() {
       val adjustmentId = UUID.randomUUID()
       val expectedEvent = AdjustmentEventEntity.valid().copy(id = adjustmentId, eventType = AdjustmentEventType.CREATE)
-      every { adjustmentEventEntityRepository.findByIdOrNull(adjustmentId) } returns expectedEvent
+      every { adjustmentEventEntityRepository.findById(adjustmentId) } returns Optional.of(expectedEvent)
 
       val expectedId = UUID.randomUUID()
       every { adjustmentIdGenerator.generateId(DeleteAdjustmentProperties(adjustmentId)) } returns expectedId
@@ -1019,7 +1018,7 @@ class AdjustmentServiceTest {
       assertThat(result.exception.responseBodyAsString).isEqualTo("Some error")
 
       verifyOrder {
-        adjustmentEventEntityRepository.findByIdOrNull(adjustmentId)
+        adjustmentEventEntityRepository.findById(adjustmentId)
 
         communityPaybackAndDeliusClient.deleteAdjustment(adjustmentId)
       }

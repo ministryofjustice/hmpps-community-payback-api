@@ -8,7 +8,6 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
-import org.springframework.data.repository.findByIdOrNull
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationBehaviour
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResultItem
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAdjustmentDto
@@ -27,6 +26,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.unit.common.validation.h
 import uk.gov.justice.digital.hmpps.communitypaybackapi.unit.common.validation.hasNoWarnings
 import uk.gov.justice.digital.hmpps.communitypaybackapi.unit.common.validation.hasWarning
 import java.time.LocalDate
+import java.util.Optional
 import java.util.UUID
 
 @ExtendWith(MockKExtension::class)
@@ -68,15 +68,15 @@ class AdjustmentValidationServiceTest {
     every { offenderService.ensureUnpaidWorkDetailsExist(UNPAID_WORK_DETAILS, USERNAME) } returns UnpaidWorkDetailsDto.valid()
 
     every {
-      adjustmentReasonEntityRepository.findByIdOrNull(REASON_ID)
-    } returns reason
+      adjustmentReasonEntityRepository.findById(REASON_ID)
+    } returns Optional.of(reason)
 
-    every { appointmentEntityRepository.findByIdOrNull(APPOINTMENT_ID) } returns AppointmentEntity.valid()
+    every { appointmentEntityRepository.findById(APPOINTMENT_ID) } returns Optional.of(AppointmentEntity.valid())
   }
 
   @Test
   fun `If adjustment reason not found return error`() {
-    every { adjustmentReasonEntityRepository.findByIdOrNull(REASON_ID) } returns null
+    every { adjustmentReasonEntityRepository.findById(REASON_ID) } returns Optional.empty()
     val expectedError = ValidationResultItem(
       "$.adjustmentReasonId",
       "UNKNOWN_ADJUSTMENT_REASON",
@@ -97,7 +97,7 @@ class AdjustmentValidationServiceTest {
 
   @Test
   fun `If adjustment reason needs an appointment and appointment not found return error`() {
-    every { appointmentEntityRepository.findByIdOrNull(APPOINTMENT_ID) } returns null
+    every { appointmentEntityRepository.findById(APPOINTMENT_ID) } returns Optional.empty()
 
     val expectedError = ValidationResultItem(
       "$.appointmentId",
@@ -139,7 +139,7 @@ class AdjustmentValidationServiceTest {
 
   @Test
   fun `If adjustment reason does not need an appointment and appointment ID is not null return error`() {
-    every { adjustmentReasonEntityRepository.findByIdOrNull(REASON_ID) } returns reason.copy(needsLinkToAppointment = false)
+    every { adjustmentReasonEntityRepository.findById(REASON_ID) } returns Optional.of(reason.copy(needsLinkToAppointment = false))
 
     val expectedError = ValidationResultItem(
       "$.appointmentId",

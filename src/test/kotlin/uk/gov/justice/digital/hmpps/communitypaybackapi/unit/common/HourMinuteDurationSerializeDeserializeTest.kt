@@ -26,7 +26,7 @@ class HourMinuteDurationSerializeDeserializeTest {
         ),
       )
 
-      assertThat(result).isEqualTo("{\"myDuration\":\"23:59\"}")
+      assertThat(result).isEqualTo("""{"myDuration":"23:59"}""")
     }
 
     @Test
@@ -47,7 +47,7 @@ class HourMinuteDurationSerializeDeserializeTest {
     @Test
     fun `deserializes value correctly`() {
       val result = jsonMapper.readValue(
-        "{\"myDuration\":\"23:59\"}",
+        """{"myDuration":"23:59"}""",
         TimeDurationContainer::class.java,
       )
 
@@ -75,7 +75,7 @@ class HourMinuteDurationSerializeDeserializeTest {
     @Test
     fun `deserializes empty string correctly`() {
       val result = jsonMapper.readValue(
-        "{\"myDuration\":\"\"}",
+        """{"myDuration":""}""",
         TimeDurationContainer::class.java,
       )
 

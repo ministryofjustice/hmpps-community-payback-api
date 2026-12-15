@@ -231,7 +231,7 @@ class AdminAppointmentController(
     @Parameter(
       description = "Filter by one or more project codes",
       array = ArraySchema(schema = Schema(type = "string")),
-      example = "[\"N56Vfhsef\",\"N56LBMimO\"]",
+      example = """["N56Vfhsef","N56LBMimO"]""",
     )
     @RequestParam(required = false) projectCodes: List<String>?,
     @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) fromDate: LocalDate?,
@@ -239,7 +239,7 @@ class AdminAppointmentController(
     @Parameter(
       description = "Filter by one or more outcome codes",
       array = ArraySchema(schema = Schema(type = "string")),
-      example = "[\"WITH_OUTCOME\",\"NO_OUTCOME\"]",
+      example = """["WITH_OUTCOME","NO_OUTCOME"]""",
     )
     @RequestParam(required = false) outcomeCodes: List<String>?,
     @Parameter(

@@ -1,6 +1,8 @@
 package uk.gov.justice.digital.hmpps.communitypaybackapi.integration
 
+import com.fasterxml.jackson.databind.json.JsonMapper
 import io.swagger.v3.parser.OpenAPIV3Parser
+import io.swagger.v3.parser.util.OpenAPIDeserializer
 import net.minidev.json.JSONArray
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Disabled
@@ -74,8 +76,17 @@ class OpenApiDocsIT : IntegrationTestBase() {
 
   @Test
   fun `the open api json is valid`() {
-    val result = OpenAPIV3Parser().readLocation("http://localhost:$port/v3/api-docs", null, null)
+    val document = webTestClient.get()
+      .uri("/v3/api-docs")
+      .accept(MediaType.APPLICATION_JSON)
+      .exchange()
+      .expectStatus().isOk
+      .bodyAsObject<String>()
+
+    // Swagger Parser 2 expects Jackson 2, but Swagger Core 3's YAML loader uses Jackson 3.
+    val result = OpenAPIDeserializer().deserialize(JsonMapper().readTree(document))
     assertThat(result.messages).isEmpty()
+    assertThat(result.openAPI).isNotNull
   }
 
   @ParameterizedTest
