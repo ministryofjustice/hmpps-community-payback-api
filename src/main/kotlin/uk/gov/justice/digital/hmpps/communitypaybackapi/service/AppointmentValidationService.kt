@@ -109,7 +109,7 @@ abstract class AppointmentValidationService<T : AppointmentCommandDto, TContext 
       expect { _, ctx -> ctx.unpaidWorkDetails != null }
       otherwise {
         this isError "COULD_NOT_FIND_UNPAID_WORK_DETAILS"
-        field = "$..[\"crn\", \"deliusEventNumber\"]"
+        field = """$..["crn", "deliusEventNumber"]"""
         data {
           "crn" to { value, ctx -> value.getCrn(ctx) }
           "deliusEventNumber" to { value, ctx -> value.getDeliusEventNumber(ctx) }
@@ -240,7 +240,7 @@ abstract class AppointmentValidationService<T : AppointmentCommandDto, TContext 
       expect { _, ctx -> ctx.timeToCredit!! <= ctx.remainingRequirementTime }
       otherwise {
         this isWarning "CREDITED_TIME_EXCEEDS_REMAINING_REQUIREMENT_TIME"
-        field = "$..[\"startTime\", \"endTime\", \"penaltyMinutes\"]"
+        field = """$..["startTime", "endTime", "penaltyMinutes"]"""
         data {
           "timeToCredit" to { _, ctx -> ctx.timeToCredit!! }
           "remainingRequirementTime" to { _, ctx -> ctx.remainingRequirementTime }
@@ -255,7 +255,7 @@ abstract class AppointmentValidationService<T : AppointmentCommandDto, TContext 
       expect { _, ctx -> ctx.timeToCredit!! <= ctx.remainingEteTime }
       otherwise {
         this isError "CREDITED_ETE_TIME_EXCEEDS_REMAINING_ETE_TIME"
-        field = "$..[\"startTime\", \"endTime\", \"penaltyMinutes\"]"
+        field = """$..["startTime", "endTime", "penaltyMinutes"]"""
         data {
           "timeToCredit" to { _, ctx -> ctx.timeToCredit!! }
           "remainingEteTime" to { _, ctx -> ctx.remainingEteTime }

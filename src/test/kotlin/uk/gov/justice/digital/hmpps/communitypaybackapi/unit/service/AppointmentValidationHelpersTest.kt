@@ -13,7 +13,7 @@ class AppointmentValidationHelpersTest {
   @CsvSource("0, 0 hours 0 minutes", "90, 1 hours 30 minutes", "1500, 25 hours 0 minutes")
   fun `exceeding remaining ETE time returns a bad request exception with formatted durations`(remainingMinutes: Long, expectedRemainingTime: String) {
     val error = ValidationResultItem(
-      field = "$..[\"startTime\", \"endTime\", \"penaltyMinutes\"]",
+      field = """$..["startTime", "endTime", "penaltyMinutes"]""",
       code = "CREDITED_ETE_TIME_EXCEEDS_REMAINING_ETE_TIME",
       data = mapOf(
         "timeToCredit" to Duration.ofMinutes(remainingMinutes + 60),

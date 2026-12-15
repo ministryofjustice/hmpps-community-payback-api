@@ -17,7 +17,6 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.springframework.dao.CannotAcquireLockException
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.Pageable
-import org.springframework.data.repository.findByIdOrNull
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.atFirstSecondOfDay
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.atLastSecondOfDay
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Validated
@@ -65,6 +64,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toDto
 import java.time.Duration
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.util.Optional
 import java.util.UUID
 
 @ExtendWith(MockKExtension::class)
@@ -142,7 +142,7 @@ class EteServiceTest {
     fun setUpSplitResolution() {
       eteService = buildEteService(EteMappers(contextService, mockk(relaxed = true), mockk(relaxed = true), eteCourseCompletionEventEntityRepository))
       every { eteCourseCompletionEventEntityRepository.findIdForUpdate(event.id) } returns event.id
-      every { eteCourseCompletionEventEntityRepository.findByIdOrNull(event.id) } returns event
+      every { eteCourseCompletionEventEntityRepository.findById(event.id) } returns Optional.of(event)
       every { eteCourseCompletionEventEntityRepository.findAllWithFilters(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns PageImpl(listOf(event))
       every { eteValidationService.validate(any(), any()) } returns ValidationResult.success()
       every { eteCourseCompletionEventResolutionRepository.save(capture(saved)) } answers { firstArg() }
@@ -729,7 +729,7 @@ class EteServiceTest {
       val eventId = UUID.randomUUID()
       val entity = EteCourseCompletionEventEntity.valid()
 
-      every { eteCourseCompletionEventEntityRepository.findByIdOrNull(eventId) } returns entity
+      every { eteCourseCompletionEventEntityRepository.findById(eventId) } returns Optional.of(entity)
 
       val result = eteService.getCourseCompletionEvent(eventId)
 
@@ -740,7 +740,7 @@ class EteServiceTest {
     fun `returns null when event not found`() {
       val eventId = UUID.randomUUID()
 
-      every { eteCourseCompletionEventEntityRepository.findByIdOrNull(eventId) } returns null
+      every { eteCourseCompletionEventEntityRepository.findById(eventId) } returns Optional.empty()
 
       val result = eteService.getCourseCompletionEvent(eventId)
       assertThat(result).isNull()
@@ -765,7 +765,7 @@ class EteServiceTest {
 
       val allEvents = listOf(e100, e101, e102, e125)
 
-      every { eteCourseCompletionEventEntityRepository.findByIdOrNull(id102) } returns e102
+      every { eteCourseCompletionEventEntityRepository.findById(id102) } returns Optional.of(e102)
       every {
         eteCourseCompletionEventEntityRepository.findBlock(
           providerCode = e102.pdu.providerCode,
@@ -794,7 +794,7 @@ class EteServiceTest {
       // Attempt 1 is missing.
       // Block for attempts 1-3 should contain only e101 and e102.
 
-      every { eteCourseCompletionEventEntityRepository.findByIdOrNull(id101) } returns e101
+      every { eteCourseCompletionEventEntityRepository.findById(id101) } returns Optional.of(e101)
 
       every {
         eteCourseCompletionEventEntityRepository.findBlock(
@@ -827,7 +827,7 @@ class EteServiceTest {
 
       val allEvents = listOf(e100, e101, e102, e125)
 
-      every { eteCourseCompletionEventEntityRepository.findByIdOrNull(id125) } returns e125
+      every { eteCourseCompletionEventEntityRepository.findById(id125) } returns Optional.of(e125)
       every {
         eteCourseCompletionEventEntityRepository.findBlock(
           providerCode = e125.pdu.providerCode,
@@ -848,7 +848,7 @@ class EteServiceTest {
       val id = UUID.randomUUID()
       val event = EteCourseCompletionEventEntity.valid().copy(id = id, externalReference = externalReference)
 
-      every { eteCourseCompletionEventEntityRepository.findByIdOrNull(id) } returns event
+      every { eteCourseCompletionEventEntityRepository.findById(id) } returns Optional.of(event)
       every {
         eteCourseCompletionEventEntityRepository.findBlock(
           providerCode = event.pdu.providerCode,
@@ -869,7 +869,7 @@ class EteServiceTest {
       val id = UUID.randomUUID()
       val event = EteCourseCompletionEventEntity.valid().copy(id = id, externalReference = externalReference, attempts = null)
 
-      every { eteCourseCompletionEventEntityRepository.findByIdOrNull(id) } returns event
+      every { eteCourseCompletionEventEntityRepository.findById(id) } returns Optional.of(event)
       every {
         eteCourseCompletionEventEntityRepository.findBlock(
           providerCode = event.pdu.providerCode,
@@ -887,7 +887,7 @@ class EteServiceTest {
     @Test
     fun `should throw exception if event not found in repository`() {
       val id = UUID.randomUUID()
-      every { eteCourseCompletionEventEntityRepository.findByIdOrNull(id) } returns null
+      every { eteCourseCompletionEventEntityRepository.findById(id) } returns Optional.empty()
 
       val exception = assertThrows<IllegalStateException> {
         eteService.getCourseCompletionBlock(id, 3)
@@ -936,7 +936,7 @@ class EteServiceTest {
     fun `sets a lock timeout and locks the course completion before loading it`() {
       val id = courseCompletionEvent.id
       every { eteCourseCompletionEventEntityRepository.findIdForUpdate(id) } returns id
-      every { eteCourseCompletionEventEntityRepository.findByIdOrNull(id) } returns courseCompletionEvent
+      every { eteCourseCompletionEventEntityRepository.findById(id) } returns Optional.of(courseCompletionEvent)
       every { eteValidationService.validate(any(), any()) } returns ValidationResult(emptyList(), emptyList())
 
       eteService.recordCourseCompletionResolution(id, dontCreditTimeResolution)
@@ -944,7 +944,7 @@ class EteServiceTest {
       verifyOrder {
         eteCourseCompletionEventEntityRepository.setLockTimeoutForCurrentTransaction("30000ms")
         eteCourseCompletionEventEntityRepository.findIdForUpdate(id)
-        eteCourseCompletionEventEntityRepository.findByIdOrNull(id)
+        eteCourseCompletionEventEntityRepository.findById(id)
         eteValidationService.validate(dontCreditTimeResolution, any())
       }
     }
@@ -953,7 +953,7 @@ class EteServiceTest {
     fun `uses the configured lock timeout`() {
       val id = courseCompletionEvent.id
       every { eteCourseCompletionEventEntityRepository.findIdForUpdate(id) } returns id
-      every { eteCourseCompletionEventEntityRepository.findByIdOrNull(id) } returns courseCompletionEvent
+      every { eteCourseCompletionEventEntityRepository.findById(id) } returns Optional.of(courseCompletionEvent)
       every { eteValidationService.validate(any(), any()) } returns ValidationResult(emptyList(), emptyList())
 
       eteService = EteService(
