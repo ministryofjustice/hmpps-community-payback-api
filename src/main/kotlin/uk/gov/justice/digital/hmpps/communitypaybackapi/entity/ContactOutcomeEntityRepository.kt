@@ -7,6 +7,6 @@ import java.util.UUID
 @Repository
 interface ContactOutcomeEntityRepository : JpaRepository<ContactOutcomeEntity, UUID> {
   fun findByCode(code: String): ContactOutcomeEntity?
-  fun findByGroupsContainsOrderByNameAsc(group: ContactOutcomeGroup): List<ContactOutcomeEntity>
-  fun findAllByOrderByNameAsc(): List<ContactOutcomeEntity>
+  fun findByGroupsContainsOrderByRankAscNameAsc(group: ContactOutcomeGroup): List<ContactOutcomeEntity>
+  fun findAllByOrderByRankAscNameAsc(): List<ContactOutcomeEntity>
 }

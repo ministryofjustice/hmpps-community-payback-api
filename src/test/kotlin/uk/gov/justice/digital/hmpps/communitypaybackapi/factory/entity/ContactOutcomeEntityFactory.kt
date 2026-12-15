@@ -13,6 +13,7 @@ fun ContactOutcomeEntity.Companion.valid() = ContactOutcomeEntity(
   name = String.random(length = 20),
   displayName = String.random(length = 20),
   hintText = String.random(length = 50),
+  rank = 0,
   enforceable = false,
   attended = false,
   groups = emptyList(),
