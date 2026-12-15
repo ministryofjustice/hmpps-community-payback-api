@@ -14,8 +14,6 @@ config:
   warningsAsErrors: true
 
 performance:
-  CouldBeSequence:
-    active: true
   UnnecessaryPartOfBinaryExpression:
     active: true
 
