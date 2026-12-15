@@ -109,6 +109,7 @@
     "hintText": "String",
     "id": "UUID",
     "name": "String",
+    "rank": "int",
     "updatedAt": "OffsetDateTime"
   },
   "EnforcementActionEntity": {

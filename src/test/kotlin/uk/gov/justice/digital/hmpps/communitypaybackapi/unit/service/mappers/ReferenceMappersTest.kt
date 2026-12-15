@@ -154,6 +154,7 @@ class ReferenceMappersTest {
           code = "ATTC",
           enforceable = false,
           attended = true,
+          rank = 0,
           groups = emptyList(),
         ),
         ContactOutcomeEntity(
@@ -164,6 +165,7 @@ class ReferenceMappersTest {
           code = "AFTC",
           enforceable = true,
           attended = false,
+          rank = 0,
           groups = emptyList(),
         ),
         ContactOutcomeEntity(
@@ -174,6 +176,7 @@ class ReferenceMappersTest {
           code = "ATSH",
           enforceable = true,
           attended = false,
+          rank = 0,
           groups = emptyList(),
         ),
       )
@@ -211,6 +214,7 @@ class ReferenceMappersTest {
         code = "ATTC",
         enforceable = false,
         attended = true,
+        rank = 0,
         groups = emptyList(),
       )
 

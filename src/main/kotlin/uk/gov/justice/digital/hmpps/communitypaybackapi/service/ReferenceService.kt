@@ -35,9 +35,9 @@ class ReferenceService(
   fun getContactOutcomes(
     group: ContactOutcomeGroupDto?,
   ) = if (group != null) {
-    contactOutcomeEntityRepository.findByGroupsContainsOrderByNameAsc(ContactOutcomeGroup.fromDto(group))
+    contactOutcomeEntityRepository.findByGroupsContainsOrderByRankAscNameAsc(ContactOutcomeGroup.fromDto(group))
   } else {
-    contactOutcomeEntityRepository.findAllByOrderByNameAsc()
+    contactOutcomeEntityRepository.findAllByOrderByRankAscNameAsc()
   }.toDto()
 
   fun getEnforcementActions() = enforcementActionEntityRepository.findAllByOrderByNameAsc().toDto()

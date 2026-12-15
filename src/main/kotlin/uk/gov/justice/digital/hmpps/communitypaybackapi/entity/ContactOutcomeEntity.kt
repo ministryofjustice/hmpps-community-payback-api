@@ -31,6 +31,7 @@ data class ContactOutcomeEntity(
   val hintText: String?,
   val enforceable: Boolean,
   val attended: Boolean,
+  val rank: Int,
   @ElementCollection(fetch = FetchType.EAGER)
   @CollectionTable(name = "contact_outcomes_groups")
   @Column(name = "contact_outcome_group")
@@ -73,6 +74,7 @@ data class ContactOutcomeEntity(
       displayName = null,
       enforceable = false,
       attended = false,
+      rank = 0,
       groups = emptyList(),
       createdAt = OffsetDateTime.now(),
       updatedAt = OffsetDateTime.now(),

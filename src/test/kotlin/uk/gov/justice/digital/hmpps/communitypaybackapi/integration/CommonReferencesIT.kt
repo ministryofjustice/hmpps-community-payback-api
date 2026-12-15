@@ -301,7 +301,7 @@ class CommonReferencesIT : IntegrationTestBase() {
         .isOk
         .bodyAsObject<ContactOutcomesDto>()
 
-      assertThat(contactOutcomes.contactOutcomes).hasSize(9)
+      assertThat(contactOutcomes.contactOutcomes).hasSize(10)
     }
 
     @Test
