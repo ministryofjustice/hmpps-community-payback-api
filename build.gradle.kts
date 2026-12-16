@@ -31,7 +31,7 @@ dependencies {
   implementation("org.springframework.boot:spring-boot-starter-cache")
 
   implementation("org.springframework.boot:spring-boot-starter-flyway")
-  implementation("org.postgresql:postgresql")
+  implementation("org.postgresql:postgresql:42.7.15")
 
   implementation("org.redisson:redisson-spring-boot-starter:4.8.0")
   implementation("com.github.ben-manes.caffeine:caffeine:3.3.1")
