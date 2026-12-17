@@ -34,7 +34,6 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.validFull
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentCalculationService
-import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentValidationService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentValidationService.AppointmentValidationContext
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentValidationService.FindResult
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.OffenderService
@@ -126,6 +125,8 @@ class UpdateAppointmentValidationServiceTest {
     adjustments = 0,
   )
 
+  private fun updateCtx(existing: AppointmentDto) = AppointmentValidationContext.Update(existing, offenderService.getUnpaidWorkDetailsWithName(UPW_DETAILS_ID))
+
   @BeforeEach
   fun setupBaselineMockResponses() {
     every { validationBehaviour.ruleChecking } returns RuleChecking.CheckAllRules
@@ -145,7 +146,7 @@ class UpdateAppointmentValidationServiceTest {
 
     @Test
     fun `baseline request passes`() {
-      val ctx = AppointmentValidationContext.Update(baselineExistingAppointment)
+      val ctx = updateCtx(baselineExistingAppointment)
       val result = service.validate(baselineUpdate, ctx)
 
       assertThat(result).hasNoErrors()
@@ -173,7 +174,7 @@ class UpdateAppointmentValidationServiceTest {
         attendanceData = AttendanceDataDto.valid().copy(penaltyMinutes = 55L),
       )
 
-      val ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment)
+      val ctx = updateCtx(baselineExistingAppointment)
       val result = service.validate(
         value = update,
         ctx = ctx,
@@ -201,7 +202,7 @@ class UpdateAppointmentValidationServiceTest {
         value = baselineUpdate.copy(
           date = LocalDate.of(2030, 5, 3),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasNoErrors()
@@ -229,7 +230,7 @@ class UpdateAppointmentValidationServiceTest {
         value = baselineUpdate.copy(
           date = LocalDate.of(2030, 5, 4),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(
+        ctx = updateCtx(
           baselineExistingAppointment.copy(
             date = LocalDate.of(2030, 5, 4),
           ),
@@ -261,7 +262,7 @@ class UpdateAppointmentValidationServiceTest {
         value = baselineUpdate.copy(
           date = LocalDate.of(2030, 5, 4),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasErrors(expectedErrors)
@@ -289,7 +290,7 @@ class UpdateAppointmentValidationServiceTest {
         value = baselineUpdate.copy(
           date = LocalDate.of(2030, 5, 5),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(
+        ctx = updateCtx(
           baselineExistingAppointment.copy(
             date = LocalDate.of(2030, 5, 5),
           ),
@@ -321,7 +322,7 @@ class UpdateAppointmentValidationServiceTest {
         value = baselineUpdate.copy(
           date = LocalDate.of(2030, 5, 5),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasErrors(expectedErrors)
@@ -353,7 +354,7 @@ class UpdateAppointmentValidationServiceTest {
         value = baselineUpdate.copy(
           date = LocalDate.of(2025, 1, 1),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(
+        ctx = updateCtx(
           baselineExistingAppointment.copy(
             date = LocalDate.of(2025, 1, 1),
           ),
@@ -389,7 +390,7 @@ class UpdateAppointmentValidationServiceTest {
         value = baselineUpdate.copy(
           date = LocalDate.of(2025, 1, 1),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasErrors(expectedErrors)
@@ -423,7 +424,7 @@ class UpdateAppointmentValidationServiceTest {
         value = baselineUpdate.copy(
           date = LocalDate.of(2026, 2, 25),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(
+        ctx = updateCtx(
           baselineExistingAppointment.copy(
             // Wednesday
             date = LocalDate.of(2026, 2, 25),
@@ -459,7 +460,7 @@ class UpdateAppointmentValidationServiceTest {
           // Wednesday
           date = LocalDate.of(2026, 2, 25),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasErrors(expectedErrors)
@@ -486,7 +487,7 @@ class UpdateAppointmentValidationServiceTest {
 
       val result = service.validate(
         value = baselineUpdate,
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasErrors(expectedErrors)
@@ -502,7 +503,7 @@ class UpdateAppointmentValidationServiceTest {
         value = baselineUpdate.copy(
           startTime = LocalTime.now().minusMinutes(1),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment.copy(date = LocalDate.now())),
+        ctx = updateCtx(baselineExistingAppointment.copy(date = LocalDate.now())),
       )
 
       assertThat(result).hasNoErrors()
@@ -517,7 +518,7 @@ class UpdateAppointmentValidationServiceTest {
         value = baselineUpdate.copy(
           startTime = LocalTime.now().minusMinutes(1),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment.copy(date = LocalDate.now())),
+        ctx = updateCtx(baselineExistingAppointment.copy(date = LocalDate.now())),
       )
 
       assertThat(result).hasNoErrors()
@@ -533,7 +534,7 @@ class UpdateAppointmentValidationServiceTest {
         value = baselineUpdate.copy(
           startTime = LocalTime.now().minusMinutes(1),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment.copy(date = LocalDate.now())),
+        ctx = updateCtx(baselineExistingAppointment.copy(date = LocalDate.now())),
       )
 
       assertThat(result).hasNoErrors()
@@ -549,7 +550,7 @@ class UpdateAppointmentValidationServiceTest {
         value = baselineUpdate.copy(
           startTime = LocalTime.now().minusMinutes(1),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment.copy(date = LocalDate.now())),
+        ctx = updateCtx(baselineExistingAppointment.copy(date = LocalDate.now())),
       )
 
       assertThat(result).hasNoErrors()
@@ -574,7 +575,7 @@ class UpdateAppointmentValidationServiceTest {
           date = LocalDate.now().plusDays(1),
           startTime = LocalTime.NOON,
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasErrors(expectedErrors)
@@ -599,7 +600,7 @@ class UpdateAppointmentValidationServiceTest {
           date = LocalDate.now().plusDays(1),
           startTime = LocalTime.NOON,
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasErrors(expectedErrors)
@@ -616,7 +617,7 @@ class UpdateAppointmentValidationServiceTest {
           date = LocalDate.now().plusDays(1),
           startTime = LocalTime.NOON,
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasNoErrors()
@@ -630,7 +631,7 @@ class UpdateAppointmentValidationServiceTest {
 
       val result = service.validate(
         value = baselineUpdate,
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment.copy(date = LocalDate.now())),
+        ctx = updateCtx(baselineExistingAppointment.copy(date = LocalDate.now())),
       )
 
       assertThat(result).hasNoErrors()
@@ -654,7 +655,7 @@ class UpdateAppointmentValidationServiceTest {
         value = baselineUpdate.copy(
           attendanceData = null,
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment.copy(date = LocalDate.now())),
+        ctx = updateCtx(baselineExistingAppointment.copy(date = LocalDate.now())),
       )
 
       assertThat(result).hasErrors(expectedErrors)
@@ -670,7 +671,7 @@ class UpdateAppointmentValidationServiceTest {
         value = baselineUpdate.copy(
           attendanceData = AttendanceDataDto.valid(),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment.copy(date = LocalDate.now())),
+        ctx = updateCtx(baselineExistingAppointment.copy(date = LocalDate.now())),
       )
 
       assertThat(result).hasNoErrors()
@@ -693,7 +694,7 @@ class UpdateAppointmentValidationServiceTest {
           startTime = existingAppointment.startTime,
           endTime = existingAppointment.endTime,
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(existingAppointment),
+        ctx = updateCtx(existingAppointment),
       )
 
       assertThat(result).hasNoErrors()
@@ -727,7 +728,7 @@ class UpdateAppointmentValidationServiceTest {
           startTime = LocalTime.of(10, 0),
           endTime = LocalTime.of(10, 0),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasErrors(expectedErrors)
@@ -741,7 +742,7 @@ class UpdateAppointmentValidationServiceTest {
           startTime = LocalTime.of(10, 0),
           endTime = LocalTime.of(10, 1),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasNoErrors()
@@ -766,7 +767,7 @@ class UpdateAppointmentValidationServiceTest {
           startTime = LocalTime.of(10, 1),
           endTime = LocalTime.of(10, 0),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasErrors(expectedErrors)
@@ -781,7 +782,7 @@ class UpdateAppointmentValidationServiceTest {
           startTime = LocalTime.of(10, 0),
           endTime = LocalTime.of(10, 1),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(
+        ctx = updateCtx(
           baselineExistingAppointment.copy(
             contactOutcomeCode = OUTCOME_CODE,
             startTime = LocalTime.of(10, 0),
@@ -812,7 +813,7 @@ class UpdateAppointmentValidationServiceTest {
             penaltyTime = null,
           ),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasNoErrors()
@@ -830,7 +831,7 @@ class UpdateAppointmentValidationServiceTest {
             penaltyTime = HourMinuteDuration(Duration.ofHours(6).plusMinutes(30)),
           ),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasNoErrors()
@@ -848,7 +849,7 @@ class UpdateAppointmentValidationServiceTest {
             penaltyTime = null,
           ),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasNoErrors()
@@ -866,7 +867,7 @@ class UpdateAppointmentValidationServiceTest {
             penaltyTime = HourMinuteDuration(Duration.ofHours(6).plusMinutes(35)),
           ),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasNoErrors()
@@ -884,7 +885,7 @@ class UpdateAppointmentValidationServiceTest {
             penaltyTime = HourMinuteDuration(Duration.ofHours(6).plusMinutes(35)),
           ),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasNoErrors()
@@ -913,7 +914,7 @@ class UpdateAppointmentValidationServiceTest {
             penaltyTime = HourMinuteDuration(Duration.ofHours(6).plusMinutes(36)),
           ),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasErrors(expectedErrors)
@@ -942,7 +943,7 @@ class UpdateAppointmentValidationServiceTest {
             penaltyTime = HourMinuteDuration(Duration.ofMinutes(5)),
           ),
         ),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasErrors(expectedErrors)
@@ -962,7 +963,7 @@ class UpdateAppointmentValidationServiceTest {
     fun `null notes is accepted`() {
       val result = service.validate(
         value = baselineUpdate.copy(notes = null),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasNoErrors()
@@ -973,7 +974,7 @@ class UpdateAppointmentValidationServiceTest {
     fun `empty notes is accepted`() {
       val result = service.validate(
         value = baselineUpdate.copy(notes = ""),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasNoErrors()
@@ -985,7 +986,7 @@ class UpdateAppointmentValidationServiceTest {
       val notes = "a".repeat(4000)
       val result = service.validate(
         value = baselineUpdate.copy(notes = notes),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasNoErrors()
@@ -1008,7 +1009,7 @@ class UpdateAppointmentValidationServiceTest {
       val notes = "a".repeat(4001)
       val result = service.validate(
         value = baselineUpdate.copy(notes = notes),
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasErrors(expectedErrors)
@@ -1038,7 +1039,7 @@ class UpdateAppointmentValidationServiceTest {
 
       val result = service.validate(
         value = baselineUpdate,
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasNoErrors()
@@ -1058,7 +1059,7 @@ class UpdateAppointmentValidationServiceTest {
 
       val result = service.validate(
         value = baselineUpdate,
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(
+        ctx = updateCtx(
           baselineExistingAppointment.copy(
             minutesCredited = null,
           ),
@@ -1093,7 +1094,7 @@ class UpdateAppointmentValidationServiceTest {
 
       val result = service.validate(
         value = baselineUpdate,
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(
+        ctx = updateCtx(
           baselineExistingAppointment.copy(
             minutesCredited = null,
           ),
@@ -1117,7 +1118,7 @@ class UpdateAppointmentValidationServiceTest {
 
       val result = service.validate(
         value = baselineUpdate,
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(
+        ctx = updateCtx(
           baselineExistingAppointment.copy(
             minutesCredited = 100,
           ),
@@ -1146,7 +1147,7 @@ class UpdateAppointmentValidationServiceTest {
 
       val result = service.validate(
         value = update,
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(existingAppointment),
+        ctx = updateCtx(existingAppointment),
       )
 
       assertThat(result).hasErrors(expectedErrors)
@@ -1182,7 +1183,7 @@ class UpdateAppointmentValidationServiceTest {
 
       val result = service.validate(
         value = baselineUpdate,
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasNoErrors()
@@ -1215,7 +1216,7 @@ class UpdateAppointmentValidationServiceTest {
 
       val result = service.validate(
         value = baselineUpdate,
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasNoErrors()
@@ -1248,7 +1249,7 @@ class UpdateAppointmentValidationServiceTest {
 
       val result = service.validate(
         value = baselineUpdate,
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment),
+        ctx = updateCtx(baselineExistingAppointment),
       )
 
       assertThat(result).hasNoErrors()
@@ -1270,7 +1271,7 @@ class UpdateAppointmentValidationServiceTest {
 
       val result = service.validate(
         value = baselineUpdate,
-        ctx = AppointmentValidationService.AppointmentValidationContext.Update(baselineExistingAppointment.copy(minutesCredited = 20)),
+        ctx = updateCtx(baselineExistingAppointment.copy(minutesCredited = 20)),
       )
 
       assertThat(result).hasNoErrors()

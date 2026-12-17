@@ -46,8 +46,15 @@ abstract class AppointmentValidationService<T : AppointmentCommandDto, TContext 
 
     class Create : AppointmentValidationContext()
 
-    class Update(val existingAppointment: AppointmentDto) : AppointmentValidationContext() {
-      var offenderName: OffenderNameDto? = null
+    class Update(
+      val existingAppointment: AppointmentDto,
+      unpaidWorkDetailsWithName: UnpaidWorkDetailsWithName?,
+    ) : AppointmentValidationContext() {
+      val offenderName: OffenderNameDto? = unpaidWorkDetailsWithName?.offenderName
+
+      init {
+        unpaidWorkDetails = unpaidWorkDetailsWithName?.unpaidWorkDetails
+      }
 
       override val appointmentTimeAlreadyCredited: Duration
         get() = existingAppointment.minutesCredited?.let { Duration.ofMinutes(it) } ?: Duration.ZERO
@@ -358,9 +365,7 @@ class UpdateAppointmentValidationService(
   }
 
   override fun configureUnpaidWorkDetails(upwDetailsId: UnpaidWorkDetailsIdDto, ctx: Update) {
-    val details = offenderService.getUnpaidWorkDetailsWithName(upwDetailsId)
-    ctx.unpaidWorkDetails = details?.unpaidWorkDetails
-    ctx.offenderName = details?.offenderName
+    // Unpaid work details are supplied by the caller when constructing the context
   }
 
   override fun getUpwDetailsId(value: UpdateAppointmentDto, ctx: Update): UnpaidWorkDetailsIdDto = UnpaidWorkDetailsIdDto(ctx.existingAppointment.offender.crn, ctx.existingAppointment.deliusEventNumber)

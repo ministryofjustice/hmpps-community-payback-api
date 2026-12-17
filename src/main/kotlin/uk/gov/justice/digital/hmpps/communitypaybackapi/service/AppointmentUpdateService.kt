@@ -9,6 +9,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Valida
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.map
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.validate
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsIdDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.ConflictException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.InternalServerErrorException
@@ -23,6 +24,7 @@ class AppointmentUpdateService(
   private val communityPaybackAndDeliusClient: CommunityPaybackAndDeliusClient,
   private val updateAppointmentValidationService: UpdateAppointmentValidationService,
   private val projectService: ProjectService,
+  private val offenderService: OffenderService,
   private val springEventPublisher: SpringEventPublisher,
 ) {
   private companion object {
@@ -82,7 +84,10 @@ class AppointmentUpdateService(
     existingAppointment: AppointmentDto,
     update: UpdateAppointmentDto,
   ): Validated<AppointmentToUpdate> {
-    val ctx = AppointmentValidationService.AppointmentValidationContext.Update(existingAppointment)
+    val unpaidWorkDetailsWithName = offenderService.getUnpaidWorkDetailsWithName(
+      UnpaidWorkDetailsIdDto(existingAppointment.offender.crn, existingAppointment.deliusEventNumber),
+    )
+    val ctx = AppointmentValidationService.AppointmentValidationContext.Update(existingAppointment, unpaidWorkDetailsWithName)
 
     return update.validate(updateAppointmentValidationService, ctx).map { AppointmentToUpdate(it!!, ctx) }
   }
