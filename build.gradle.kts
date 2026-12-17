@@ -2,12 +2,12 @@ import java.net.InetSocketAddress
 import java.net.Socket
 
 plugins {
-  id("uk.gov.justice.hmpps.gradle-spring-boot") version "11.1.2"
+  id("uk.gov.justice.hmpps.gradle-spring-boot") version "11.1.3"
   kotlin("plugin.spring") version "2.5.0"
   kotlin("plugin.jpa") version "2.5.0"
   id("dev.detekt") version "2.0.0-alpha.7"
   jacoco
-  id("io.sentry.jvm.gradle") version "6.28.0"
+  id("io.sentry.jvm.gradle") version "6.29.0"
 }
 
 configurations {
@@ -33,7 +33,7 @@ dependencies {
   implementation("org.springframework.boot:spring-boot-starter-flyway")
   implementation("org.postgresql:postgresql:42.7.15")
 
-  implementation("org.redisson:redisson-spring-boot-starter:4.8.0")
+  implementation("org.redisson:redisson-spring-boot-starter:4.9.0")
   implementation("com.github.ben-manes.caffeine:caffeine:3.3.1")
   implementation("net.javacrumbs.shedlock:shedlock-spring:7.12.0")
   implementation("net.javacrumbs.shedlock:shedlock-provider-redis-spring:7.12.0")
@@ -55,7 +55,7 @@ dependencies {
   testImplementation("org.wiremock.integrations:wiremock-spring-boot:4.4.3")
   testImplementation("io.mockk:mockk:1.14.13")
   testImplementation("com.lemonappdev:konsist:0.18.1")
-  testImplementation("uk.gov.justice.service.hmpps:hmpps-subject-access-request-test-support:2.11.0")
+  testImplementation("uk.gov.justice.service.hmpps:hmpps-subject-access-request-test-support:2.12.0")
   testImplementation("org.zalando:logbook-spring-boot-starter:4.2.0")
   testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
 
