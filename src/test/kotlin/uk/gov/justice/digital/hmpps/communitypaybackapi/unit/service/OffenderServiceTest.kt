@@ -21,6 +21,8 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.PersonalCircumstance
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsIdDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.client.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.OffenderService
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toOffenderNameDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.unit.util.WebClientResponseExceptionFactory
 
 @ExtendWith(MockKExtension::class)
@@ -39,6 +41,52 @@ class OffenderServiceTest {
 
   @InjectMockKs
   private lateinit var service: OffenderService
+
+  @Nested
+  inner class GetUnpaidWorkDetailsWithName {
+    @Test
+    fun `returns selected event and internal name from one fresh summary per call`() {
+      val summary = NDCaseDetailsSummary.valid().let {
+        it.copy(
+          case = it.case.copy(currentRestriction = true, currentExclusion = true),
+          unpaidWorkDetails = listOf(
+            NDUpwDetails.valid().copy(eventNumber = 1),
+            NDUpwDetails.valid().copy(eventNumber = 2, completedMinutes = 100),
+          ),
+        )
+      }
+      val updated = summary.copy(unpaidWorkDetails = listOf(summary.unpaidWorkDetails[1].copy(completedMinutes = 200)))
+      every { communityPaybackAndDeliusClient.getUpwDetailsSummary(CRN, null) } returnsMany listOf(summary, updated)
+
+      val first = service.getUnpaidWorkDetailsWithName(UnpaidWorkDetailsIdDto(CRN, 2))
+      val second = service.getUnpaidWorkDetailsWithName(UnpaidWorkDetailsIdDto(CRN, 2))
+
+      assertThat(first?.unpaidWorkDetails).isEqualTo(summary.unpaidWorkDetails[1].toDto())
+      assertThat(first?.offenderName).isEqualTo(summary.case.toOffenderNameDto())
+      assertThat(second?.unpaidWorkDetails?.completedMinutes).isEqualTo(200)
+      verify(exactly = 2) { communityPaybackAndDeliusClient.getUpwDetailsSummary(CRN, null) }
+    }
+
+    @Test
+    fun `missing event returns no unpaid work details`() {
+      val summary = NDCaseDetailsSummary.valid().copy(unpaidWorkDetails = emptyList())
+      every { communityPaybackAndDeliusClient.getUpwDetailsSummary(CRN, null) } returns summary
+
+      val result = service.getUnpaidWorkDetailsWithName(UnpaidWorkDetailsIdDto(CRN, 2))
+
+      assertThat(result?.unpaidWorkDetails).isNull()
+      assertThat(result?.offenderName).isEqualTo(summary.case.toOffenderNameDto())
+      verify(exactly = 1) { communityPaybackAndDeliusClient.getUpwDetailsSummary(CRN, null) }
+    }
+
+    @Test
+    fun `missing case returns null`() {
+      every { communityPaybackAndDeliusClient.getUpwDetailsSummary(CRN, null) } throws WebClientResponseExceptionFactory.notFound()
+
+      assertThat(service.getUnpaidWorkDetailsWithName(UnpaidWorkDetailsIdDto(CRN, 2))).isNull()
+      verify(exactly = 1) { communityPaybackAndDeliusClient.getUpwDetailsSummary(CRN, null) }
+    }
+  }
 
   @Nested
   inner class GetRiskSummary {

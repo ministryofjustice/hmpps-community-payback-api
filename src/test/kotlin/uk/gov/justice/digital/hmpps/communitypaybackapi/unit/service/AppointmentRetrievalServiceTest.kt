@@ -39,7 +39,6 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentRetrievalService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ContextService
-import uk.gov.justice.digital.hmpps.communitypaybackapi.service.OffenderService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ProjectService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.toMultiValueHttpParams
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.AppointmentMappers
@@ -62,9 +61,6 @@ class AppointmentRetrievalServiceTest {
 
   @RelaxedMockK
   private lateinit var projectService: ProjectService
-
-  @RelaxedMockK
-  private lateinit var offenderService: OffenderService
 
   @RelaxedMockK
   private lateinit var appointmentEntityRepository: AppointmentEntityRepository
@@ -345,9 +341,7 @@ class AppointmentRetrievalServiceTest {
 
       val name = OffenderNameDto.valid()
 
-      every { offenderService.getNameIgnoringLimitedStatus(existingAppointment.offender.crn) } returns name
-
-      val result = service.getOrCreateAppointmentEntity(existingAppointment)
+      val result = service.getOrCreateAppointmentEntity(existingAppointment, name)
 
       assertThat(result).isEqualTo(existingAppointment.toAppointmentEntity(null, null, null))
       assertThat(result.projectType).isEqualTo(projectType)
@@ -363,7 +357,7 @@ class AppointmentRetrievalServiceTest {
       every { appointmentEntityRepository.findByDeliusId(existingAppointment.id) } returns existingEntity
       every { appointmentEntityRepository.save(existingEntity) } returnsArgument 0
 
-      val result = service.getOrCreateAppointmentEntity(existingAppointment)
+      val result = service.getOrCreateAppointmentEntity(existingAppointment, null)
 
       assertThat(result.date).isEqualTo(LocalDate.of(2022, 2, 2))
     }
@@ -382,7 +376,7 @@ class AppointmentRetrievalServiceTest {
       every { projectService.getProject(existingAppointment.projectCode) } returns project
       every { projectService.getProjectTypeForCode(projectType.code) } returns projectType
 
-      val result = service.getOrCreateAppointmentEntity(existingAppointment)
+      val result = service.getOrCreateAppointmentEntity(existingAppointment, null)
 
       assertThat(result.projectType).isEqualTo(projectType)
     }
@@ -397,9 +391,7 @@ class AppointmentRetrievalServiceTest {
 
       val name = OffenderNameDto.valid()
 
-      every { offenderService.getNameIgnoringLimitedStatus(existingAppointment.offender.crn) } returns name
-
-      val result = service.getOrCreateAppointmentEntity(existingAppointment)
+      val result = service.getOrCreateAppointmentEntity(existingAppointment, name)
 
       assertThat(result.firstName).isEqualTo(name.forename)
       assertThat(result.lastName).isEqualTo(name.surname)
