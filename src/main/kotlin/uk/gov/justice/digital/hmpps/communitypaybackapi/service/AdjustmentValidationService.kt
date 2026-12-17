@@ -1,6 +1,5 @@
 package uk.gov.justice.digital.hmpps.communitypaybackapi.service
 
-import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationBehaviour
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationContext
@@ -9,46 +8,28 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAdjustmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsIdDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentReasonEntity
-import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentReasonEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntity
-import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntityRepository
 import java.time.Duration
 import java.time.LocalDate
 
 @Service
 class AdjustmentValidationService(
   validationBehaviour: ValidationBehaviour,
-  private val adjustmentReasonEntityRepository: AdjustmentReasonEntityRepository,
-  private val appointmentEntityRepository: AppointmentEntityRepository,
-  private val offenderService: OffenderService,
 ) : ValidatorWithContext<CreateAdjustmentDto, AdjustmentValidationService.AdjustmentValidationContext>(validationBehaviour) {
 
   data class AdjustmentValidationContext(
     val upwDetailsId: UnpaidWorkDetailsIdDto,
     val username: String,
-  ) : ValidationContext<CreateAdjustmentDto> {
-    var reason: AdjustmentReasonEntity? = null
-    var appointment: AppointmentEntity? = null
-    var unpaidWorkDetails: UnpaidWorkDetailsDto? = null
-    var remainingMinutesAllowance: Duration? = null
-  }
+    val reason: AdjustmentReasonEntity?,
+    val appointment: AppointmentEntity?,
+    val unpaidWorkDetails: UnpaidWorkDetailsDto?,
+    val remainingMinutesAllowance: Duration?,
+  ) : ValidationContext<CreateAdjustmentDto>
 
   override fun configureContext(
     value: CreateAdjustmentDto,
     ctx: AdjustmentValidationContext,
-  ): AdjustmentValidationContext {
-    ctx.reason = adjustmentReasonEntityRepository.findByIdOrNull(value.adjustmentReasonId)
-    ctx.appointment = value.appointmentId?.let { appointmentEntityRepository.findByIdOrNull(it) }
-    ctx.unpaidWorkDetails = offenderService.ensureUnpaidWorkDetailsExist(ctx.upwDetailsId, ctx.username)
-
-    if (ctx.unpaidWorkDetails != null) {
-      val requiredTime = Duration.ofMinutes(ctx.unpaidWorkDetails!!.requiredMinutes + ctx.unpaidWorkDetails!!.adjustments)
-      val completedTime = Duration.ofMinutes(ctx.unpaidWorkDetails!!.completedMinutes)
-      ctx.remainingMinutesAllowance = requiredTime - completedTime
-    }
-
-    return ctx
-  }
+  ): AdjustmentValidationContext = ctx
 
   override fun configureRules() {
     rule {

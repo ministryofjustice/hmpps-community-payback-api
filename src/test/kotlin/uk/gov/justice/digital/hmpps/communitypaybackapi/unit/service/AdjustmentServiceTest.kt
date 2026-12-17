@@ -3,6 +3,7 @@ package uk.gov.justice.digital.hmpps.communitypaybackapi.unit.service
 import io.mockk.Called
 import io.mockk.every
 import io.mockk.impl.annotations.InjectMockKs
+import io.mockk.impl.annotations.MockK
 import io.mockk.impl.annotations.RelaxedMockK
 import io.mockk.junit5.MockKExtension
 import io.mockk.verify
@@ -48,6 +49,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentReasonE
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentReasonEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntity
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.client.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.valid
@@ -60,9 +62,9 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentIdGene
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentIdGenerator.ManualAdjustmentProperties
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentValidationService
-import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentValidationService.AdjustmentValidationContext
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.DefaultAdjustmentIdGenerator
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.DeleteAdjustmentResult
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.OffenderService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.CommunityPaybackSpringEvent.AdjustmentCreatedEvent
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.CommunityPaybackSpringEvent.AdjustmentDeletedEvent
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.CommunityPaybackSpringEvent.NDeliusRollbackRequired
@@ -71,7 +73,6 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toNDAdjustmentRequest
 import uk.gov.justice.digital.hmpps.communitypaybackapi.unit.util.WebClientResponseExceptionFactory
 import java.time.Clock
-import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -103,6 +104,12 @@ class AdjustmentServiceTest {
   @RelaxedMockK
   lateinit var adjustmentReasonEntityRepository: AdjustmentReasonEntityRepository
 
+  @MockK
+  lateinit var appointmentEntityRepository: AppointmentEntityRepository
+
+  @MockK
+  lateinit var offenderService: OffenderService
+
   val clock: Clock = ClockConfiguration.MutableClock(Instant.now())
 
   @InjectMockKs
@@ -113,6 +120,12 @@ class AdjustmentServiceTest {
     const val EVENT_NUMBER: Int = 68
     val UNPAID_WORK_DETAILS: UnpaidWorkDetailsIdDto = UnpaidWorkDetailsIdDto(CRN, EVENT_NUMBER)
     const val USERNAME = "username"
+  }
+
+  @BeforeEach
+  fun setup() {
+    every { offenderService.ensureUnpaidWorkDetailsExist(UNPAID_WORK_DETAILS, USERNAME) } returns UnpaidWorkDetailsDto.valid()
+    every { appointmentEntityRepository.findById(any()) } returns Optional.empty()
   }
 
   @Nested
@@ -509,16 +522,15 @@ class AdjustmentServiceTest {
     @ParameterizedTest
     @ValueSource(strings = ["post", "save"])
     fun `retry after an upstream or local failure cleans up using the same reference`(failureAt: String) {
-      val request = CreateAdjustmentDto.valid()
+      val reason = AdjustmentReasonEntity.valid()
+      val request = CreateAdjustmentDto.valid().copy(adjustmentReasonId = reason.id)
       val generator = DefaultAdjustmentIdGenerator()
       val reference = generator.generateId(ManualAdjustmentProperties(UNPAID_WORK_DETAILS, request, "submission"))
       val failure = IllegalStateException("Failed at $failureAt")
       var failAttempt = true
       every { adjustmentIdGenerator.generateId(any<ManualAdjustmentProperties>()) } answers { generator.generateId(firstArg<ManualAdjustmentProperties>()) }
-      every { adjustmentValidationService.validate(request, any()) } answers {
-        secondArg<AdjustmentValidationContext>().reason = AdjustmentReasonEntity.valid()
-        ValidationResult.success()
-      }
+      every { adjustmentReasonEntityRepository.findById(reason.id) } returns Optional.of(reason)
+      every { adjustmentValidationService.validate(request, any()) } returns ValidationResult.success()
       every { communityPaybackAndDeliusClient.postAdjustments(USERNAME, any()) } answers {
         if (failAttempt && failureAt == "post") throw failure
         listOf(NDAdjustmentPostResponse(25L))
@@ -556,11 +568,8 @@ class AdjustmentServiceTest {
       val references = mutableListOf<UUID>()
 
       every { adjustmentIdGenerator.generateId(any<ManualAdjustmentProperties>()) } answers { generator.generateId(firstArg<ManualAdjustmentProperties>()) }
-      every { adjustmentValidationService.validate(request, any()) } answers {
-        val ctx = it.invocation.args[1] as AdjustmentValidationContext
-        ctx.reason = reason
-        ValidationResult.success()
-      }
+      every { adjustmentReasonEntityRepository.findById(reason.id) } returns Optional.of(reason)
+      every { adjustmentValidationService.validate(request, any()) } returns ValidationResult.success()
       every { communityPaybackAndDeliusClient.postAdjustments(USERNAME, any()) } answers {
         references.add(secondArg<List<NDAdjustmentRequest>>().single().reference)
         listOf(NDAdjustmentPostResponse(references.size.toLong()))
@@ -593,22 +602,13 @@ class AdjustmentServiceTest {
         type = CreateAdjustmentTypeDto.Positive,
         minutes = 50,
         adjustmentDate = dateOfAdjustment,
+        appointmentId = appointment.id,
       )
 
       every { adjustmentIdGenerator.generateId(ManualAdjustmentProperties(UNPAID_WORK_DETAILS, request, "submission")) } returns id
-
-      every {
-        adjustmentValidationService.validate(request, any())
-      } answers {
-        val ctx = it.invocation.args[1] as AdjustmentValidationContext
-
-        ctx.reason = reason
-        ctx.appointment = appointment
-        ctx.unpaidWorkDetails = UnpaidWorkDetailsDto.valid()
-        ctx.remainingMinutesAllowance = Duration.ofMinutes(100)
-
-        ValidationResult.success()
-      }
+      every { adjustmentReasonEntityRepository.findById(reason.id) } returns Optional.of(reason)
+      every { appointmentEntityRepository.findById(appointment.id) } returns Optional.of(appointment)
+      every { adjustmentValidationService.validate(request, any()) } returns ValidationResult.success()
 
       every {
         communityPaybackAndDeliusClient.postAdjustments(
@@ -683,14 +683,9 @@ class AdjustmentServiceTest {
 
     @BeforeEach
     fun setUp() {
-      every { adjustmentValidationService.validate(request, any()) } answers {
-        val ctx = it.invocation.args[1] as AdjustmentValidationContext
-        ctx.reason = reason
-        ctx.appointment = appointment
-        ctx.unpaidWorkDetails = UnpaidWorkDetailsDto.valid()
-        ctx.remainingMinutesAllowance = Duration.ofMinutes(600)
-        ValidationResult.success()
-      }
+      every { adjustmentReasonEntityRepository.findById(reason.id) } returns Optional.of(reason)
+      every { appointmentEntityRepository.findById(appointment.id) } returns Optional.of(appointment)
+      every { adjustmentValidationService.validate(request, any()) } returns ValidationResult.success()
       every { communityPaybackAndDeliusClient.postAdjustments(USERNAME, any()) } returns listOf(NDAdjustmentPostResponse(5L))
       every { adjustmentEntityRepository.save(any()) } returnsArgument 0
     }
@@ -719,9 +714,9 @@ class AdjustmentServiceTest {
       return id
     }
 
-    private fun createAutomatedAdjustment() = service.createAdjustment(
+    private fun createAutomatedAdjustment(createAdjustment: CreateAdjustmentDto = request) = service.createAdjustment(
       upwDetailsId = UNPAID_WORK_DETAILS,
-      createAdjustment = request,
+      createAdjustment = createAdjustment,
       username = USERNAME,
       adjustmentEventTriggerType = AdjustmentEventTriggerType.AUTOMATED_TRAVEL_TIME,
     )
@@ -788,14 +783,12 @@ class AdjustmentServiceTest {
 
     @Test
     fun `fails if the adjustment isn't linked to an appointment`() {
-      every { adjustmentValidationService.validate(request, any()) } answers {
-        val ctx = it.invocation.args[1] as AdjustmentValidationContext
-        ctx.reason = reason
-        ctx.appointment = null
-        ValidationResult.success()
-      }
+      val request = request.copy(appointmentId = null)
 
-      assertThatThrownBy { createAutomatedAdjustment() }
+      every { adjustmentEntityRepository.findById(any()) } returns Optional.empty()
+      every { adjustmentValidationService.validate(request, any()) } returns ValidationResult.success()
+
+      assertThatThrownBy { createAutomatedAdjustment(request) }
         .isInstanceOf(IllegalArgumentException::class.java)
         .hasMessage("Automated adjustments must be linked to an appointment")
 
