@@ -37,6 +37,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentEventTr
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentEventType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentReasonEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentType
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentIdGenerator.AutomatedAdjustmentProperties
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentIdGenerator.DeleteAdjustmentProperties
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentIdGenerator.ManualAdjustmentProperties
@@ -48,6 +49,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.SpringE
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toNDAdjustmentRequest
 import java.time.Clock
+import java.time.Duration
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -62,6 +64,8 @@ class AdjustmentService(
   private val adjustmentEntityRepository: AdjustmentEntityRepository,
   private val adjustmentEventEntityRepository: AdjustmentEventEntityRepository,
   private val adjustmentReasonEntityRepository: AdjustmentReasonEntityRepository,
+  private val appointmentEntityRepository: AppointmentEntityRepository,
+  private val offenderService: OffenderService,
 ) {
   private val logger = LoggerFactory.getLogger(AdjustmentService::class.java)
 
@@ -195,7 +199,7 @@ class AdjustmentService(
     adjustmentEventTriggerType: AdjustmentEventTriggerType,
     manualAdjustmentId: UUID? = null,
   ): Validated<AdjustmentDto> {
-    val validationContext = AdjustmentValidationContext(upwDetailsId, username)
+    val validationContext = createContext(createAdjustment, upwDetailsId, username)
     val validationResult = createAdjustment.validate(adjustmentValidationService, validationContext)
 
     return validationResult.map {
@@ -249,6 +253,28 @@ class AdjustmentService(
 
       communityPaybackAndDeliusClient.getAdjustment(adjustment.id).toDto()
     }
+  }
+
+  private fun createContext(value: CreateAdjustmentDto, upwDetailsId: UnpaidWorkDetailsIdDto, username: String): AdjustmentValidationContext {
+    val reason = adjustmentReasonEntityRepository.findByIdOrNull(value.adjustmentReasonId)
+    val appointment = value.appointmentId?.let { appointmentEntityRepository.findByIdOrNull(it) }
+    val unpaidWorkDetails = offenderService.ensureUnpaidWorkDetailsExist(upwDetailsId, username)
+
+    val remainingMinutesAllowance = unpaidWorkDetails?.let {
+      val requiredTime = Duration.ofMinutes(it.requiredMinutes + it.adjustments)
+      val completedTime = Duration.ofMinutes(it.completedMinutes)
+
+      requiredTime - completedTime
+    }
+
+    return AdjustmentValidationContext(
+      upwDetailsId = upwDetailsId,
+      username = username,
+      reason = reason,
+      appointment = appointment,
+      unpaidWorkDetails = unpaidWorkDetails,
+      remainingMinutesAllowance = remainingMinutesAllowance,
+    )
   }
 
   @Transactional

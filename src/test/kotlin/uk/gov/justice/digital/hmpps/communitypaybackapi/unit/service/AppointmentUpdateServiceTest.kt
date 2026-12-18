@@ -15,8 +15,10 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.client.CommunityPaybackA
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDUpdateAppointment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResult
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.OffenderNameDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.PickUpDataDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.ConflictException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.InternalServerErrorException
@@ -27,7 +29,9 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentEvent
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentRetrievalService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentUpdateService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentValidationService
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.OffenderService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ProjectService
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.UnpaidWorkDetailsWithName
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.UpdateAppointmentValidationService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.SpringEventPublisher
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.ToAppointmentEntity.toAppointmentEntity
@@ -50,6 +54,9 @@ class AppointmentUpdateServiceTest {
 
   @RelaxedMockK
   lateinit var projectService: ProjectService
+
+  @RelaxedMockK
+  lateinit var offenderService: OffenderService
 
   @RelaxedMockK
   lateinit var springEventPublisher: SpringEventPublisher
@@ -124,8 +131,10 @@ class AppointmentUpdateServiceTest {
 
     @Test
     fun `if there's no existing entries for the delius appointment ids, persist new entry, raise domain event and invoke update endpoint`() {
-      val appointmentEntity = existingAppointment.toAppointmentEntity(null, null, null)
-      every { appointmentRetrievalService.getOrCreateAppointmentEntity(existingAppointment) } returns appointmentEntity
+      val name = OffenderNameDto.valid()
+      val appointmentEntity = existingAppointment.toAppointmentEntity(name.forename, name.surname, null)
+      every { offenderService.getUnpaidWorkDetailsWithName(any()) } returns UnpaidWorkDetailsWithName(UnpaidWorkDetailsDto.valid(), name)
+      every { appointmentRetrievalService.getOrCreateAppointmentEntity(any(), name) } returns appointmentEntity
       every { updateAppointmentValidationService.validate(any(), any()) } answers {
         val ctx = it.invocation.args[1] as AppointmentValidationService.AppointmentValidationContext.Update
         ctx.project = ProjectDto.valid()
@@ -139,6 +148,7 @@ class AppointmentUpdateServiceTest {
       )
 
       verify {
+        appointmentRetrievalService.getOrCreateAppointmentEntity(any(), name)
         springEventPublisher.publishEvent(any())
         communityPaybackAndDeliusClient.updateAppointment(
           projectCode = PROJECT_CODE,

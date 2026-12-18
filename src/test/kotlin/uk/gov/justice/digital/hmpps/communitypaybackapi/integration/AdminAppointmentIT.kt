@@ -635,6 +635,12 @@ class AdminAppointmentIT : IntegrationTestBase() {
 
       CommunityPaybackAndDeliusMockServer.verifyPutAppointmentRequest("PC01", 1234L)
       CommunityPaybackAndDeliusMockServer.verifyPutAppointmentRequest("PC01", 5678L)
+      // Fetch fresh balances once per appointment, even when both belong to the same case.
+      WireMock.verify(
+        2,
+        WireMock.getRequestedFor(WireMock.urlPathEqualTo("/community-payback-and-delius/case/$CRN/summary"))
+          .withQueryParam("username", WireMock.absent()),
+      )
 
       domainEventAsserter.assertEventCount("community-payback.appointment.updated", 2)
     }

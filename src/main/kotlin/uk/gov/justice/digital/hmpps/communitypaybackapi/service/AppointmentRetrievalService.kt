@@ -12,6 +12,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.common.asPage
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentSummaryDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.DeliusAppointmentIdDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.OffenderNameDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectTypeGroupDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentEventEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntity
@@ -28,7 +29,6 @@ class AppointmentRetrievalService(
   private val appointmentMappers: AppointmentMappers,
   private val contextService: ContextService,
   private val projectService: ProjectService,
-  private val offenderService: OffenderService,
   private val appointmentEntityRepository: AppointmentEntityRepository,
   private val contactOutcomeEntityRepository: ContactOutcomeEntityRepository,
   private val adjustmentEventEntityRepository: AdjustmentEventEntityRepository,
@@ -115,9 +115,9 @@ class AppointmentRetrievalService(
 
   fun getOrCreateAppointmentEntity(
     existingAppointment: AppointmentDto,
+    name: OffenderNameDto?,
   ): AppointmentEntity {
     val existing = appointmentEntityRepository.findByDeliusId(existingAppointment.id)
-    val name = offenderService.getNameIgnoringLimitedStatus(existingAppointment.offender.crn)
     val projectTypeCode = projectService.getProject(existingAppointment.projectCode)?.projectType?.code
     val projectType = projectTypeCode?.let { projectService.getProjectTypeForCode(it) }
 
