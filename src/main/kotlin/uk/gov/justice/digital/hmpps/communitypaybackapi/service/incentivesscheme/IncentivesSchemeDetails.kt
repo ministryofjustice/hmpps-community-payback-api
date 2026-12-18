@@ -8,6 +8,8 @@ data class IncentivesSchemeDetails(
   val totalRequirement: Duration,
   @param:Schema(example = "PT25H")
   val qualifyingThreshold: Duration,
+  @param:Schema(example = "PT25H")
+  val maximumDiscount: Duration,
   @param:Schema(example = "PT36H")
   val qualifyingTimeWorked: Duration,
   @param:Schema(example = "PT36H")

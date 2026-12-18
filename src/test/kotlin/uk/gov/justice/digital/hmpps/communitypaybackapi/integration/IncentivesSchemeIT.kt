@@ -108,6 +108,7 @@ class IncentivesSchemeIT : IntegrationTestBase() {
 
       assertThat(result.totalRequirement).isEqualTo(Duration.ofHours(100))
       assertThat(result.qualifyingThreshold).isEqualTo(Duration.ofHours(25))
+      assertThat(result.maximumDiscount).isEqualTo(Duration.ofHours(25))
       assertThat(result.qualifyingTimeWorked).isEqualTo(Duration.ZERO)
       assertThat(result.totalTimeWorked).isEqualTo(Duration.ZERO)
       assertThat(result.projectedDiscount).isEqualTo(Duration.ZERO)
@@ -166,6 +167,7 @@ class IncentivesSchemeIT : IntegrationTestBase() {
 
       assertThat(result.totalRequirement).isEqualTo(Duration.ofHours(100))
       assertThat(result.qualifyingThreshold).isEqualTo(Duration.ofHours(25))
+      assertThat(result.maximumDiscount).isEqualTo(Duration.ofHours(25))
       assertThat(result.qualifyingTimeWorked).isEqualTo(Duration.ofHours(8))
       assertThat(result.totalTimeWorked).isEqualTo(Duration.ofHours(16))
       assertThat(result.projectedDiscount).isEqualTo(Duration.ZERO)
@@ -232,6 +234,7 @@ class IncentivesSchemeIT : IntegrationTestBase() {
 
       assertThat(result.totalRequirement).isEqualTo(Duration.ofHours(100))
       assertThat(result.qualifyingThreshold).isEqualTo(Duration.ofHours(25))
+      assertThat(result.maximumDiscount).isEqualTo(Duration.ofHours(25))
       assertThat(result.qualifyingTimeWorked).isEqualTo(Duration.ofHours(24))
       assertThat(result.totalTimeWorked).isEqualTo(Duration.ofHours(24))
       assertThat(result.projectedDiscount).isEqualTo(Duration.ofHours(25))
@@ -307,6 +310,7 @@ class IncentivesSchemeIT : IntegrationTestBase() {
 
       assertThat(result.totalRequirement).isEqualTo(Duration.ofHours(100))
       assertThat(result.qualifyingThreshold).isEqualTo(Duration.ofHours(25))
+      assertThat(result.maximumDiscount).isEqualTo(Duration.ofHours(25))
       assertThat(result.qualifyingTimeWorked).isEqualTo(Duration.ofHours(32))
       assertThat(result.totalTimeWorked).isEqualTo(Duration.ofHours(32))
       assertThat(result.projectedDiscount).isEqualTo(Duration.ofHours(25))
