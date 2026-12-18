@@ -101,6 +101,12 @@ interface CommunityPaybackAndDeliusClient {
     @PathVariable documentId: Long,
   ): Mono<ResponseEntity<Flux<DataBuffer>>>
 
+  @PutExchange("/projects/{projectCode}/appointments")
+  fun updateAppointments(
+    @PathVariable projectCode: String,
+    @RequestBody request: NDUpdateAppointments,
+  )
+
   @PutExchange("/projects/{projectCode}/appointments/{appointmentId}")
   fun updateAppointment(
     @PathVariable projectCode: String,
@@ -740,3 +746,7 @@ data class NDDocumentUploadResponse(
 data class NDDocumentListResponse(
   val content: List<NDDocumentUploadResponse>,
 )
+
+data class NDUpdateAppointments(val appointments: List<NDUpdateAppointmentItem>)
+
+data class NDUpdateAppointmentItem(val appointmentId: Long, val appointment: NDUpdateAppointment)
