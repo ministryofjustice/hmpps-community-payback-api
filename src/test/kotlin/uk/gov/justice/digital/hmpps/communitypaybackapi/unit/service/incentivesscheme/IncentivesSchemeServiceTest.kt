@@ -75,11 +75,13 @@ class IncentivesSchemeServiceTest {
         Duration.ZERO,
       )
       every { config.getQualifyingThreshold(requirement) } returns Duration.ofHours(25)
+      every { config.getMaximumDiscount(requirement) } returns Duration.ofHours(30)
 
       val result = service.getDetails(CRN, EVENT_NUMBER)
 
       assertThat(result.totalRequirement).isEqualTo(Duration.ofHours(100))
       assertThat(result.qualifyingThreshold).isEqualTo(Duration.ofHours(25))
+      assertThat(result.maximumDiscount).isEqualTo(Duration.ofHours(30))
       assertThat(result.qualifyingTimeWorked).isEqualTo(Duration.ZERO)
       assertThat(result.totalTimeWorked).isEqualTo(Duration.ofHours(8))
       assertThat(result.projectedDiscount).isEqualTo(Duration.ZERO)
@@ -112,11 +114,13 @@ class IncentivesSchemeServiceTest {
         Duration.ofMinutes(3 * 60 + 30),
       )
       every { config.getQualifyingThreshold(requirement) } returns Duration.ofHours(25)
+      every { config.getMaximumDiscount(requirement) } returns Duration.ofHours(25)
 
       val result = service.getDetails(CRN, EVENT_NUMBER)
 
       assertThat(result.totalRequirement).isEqualTo(Duration.ofHours(100))
       assertThat(result.qualifyingThreshold).isEqualTo(Duration.ofHours(25))
+      assertThat(result.maximumDiscount).isEqualTo(Duration.ofHours(25))
       assertThat(result.qualifyingTimeWorked).isEqualTo(Duration.ofHours(32))
       assertThat(result.totalTimeWorked).isEqualTo(Duration.ofHours(40))
       assertThat(result.projectedDiscount).isEqualTo(Duration.ofMinutes(3 * 60 + 30))
@@ -146,11 +150,13 @@ class IncentivesSchemeServiceTest {
         Duration.ofHours(25),
       )
       every { config.getQualifyingThreshold(requirement) } returns Duration.ofHours(25)
+      every { config.getMaximumDiscount(requirement) } returns Duration.ofHours(25)
 
       val result = service.getDetails(CRN, EVENT_NUMBER)
 
       assertThat(result.totalRequirement).isEqualTo(Duration.ofHours(100))
       assertThat(result.qualifyingThreshold).isEqualTo(Duration.ofHours(25))
+      assertThat(result.maximumDiscount).isEqualTo(Duration.ofHours(25))
       assertThat(result.qualifyingTimeWorked).isEqualTo(Duration.ofHours(16))
       assertThat(result.totalTimeWorked).isEqualTo(Duration.ofHours(16))
       assertThat(result.projectedDiscount).isEqualTo(Duration.ofHours(25))
@@ -182,11 +188,13 @@ class IncentivesSchemeServiceTest {
         Duration.ofHours(25),
       )
       every { config.getQualifyingThreshold(requirement) } returns Duration.ofHours(25)
+      every { config.getMaximumDiscount(requirement) } returns Duration.ofHours(25)
 
       val result = service.getDetails(CRN, EVENT_NUMBER)
 
       assertThat(result.totalRequirement).isEqualTo(Duration.ofHours(100))
       assertThat(result.qualifyingThreshold).isEqualTo(Duration.ofHours(25))
+      assertThat(result.maximumDiscount).isEqualTo(Duration.ofHours(25))
       assertThat(result.qualifyingTimeWorked).isEqualTo(Duration.ofHours(32))
       assertThat(result.totalTimeWorked).isEqualTo(Duration.ofHours(32))
       assertThat(result.projectedDiscount).isEqualTo(Duration.ofHours(25))

@@ -45,6 +45,7 @@ class IncentivesSchemeService(
     return IncentivesSchemeDetails(
       totalRequirement = requirement.requiredTime,
       qualifyingThreshold = config.getQualifyingThreshold(requirement),
+      maximumDiscount = config.getMaximumDiscount(requirement),
       qualifyingTimeWorked = progression.qualifyingTimeWorked,
       totalTimeWorked = totalTimeWorked,
       projectedDiscount = projectedDiscount,
