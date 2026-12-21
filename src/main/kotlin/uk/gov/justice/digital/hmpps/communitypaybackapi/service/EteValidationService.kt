@@ -7,46 +7,24 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Valida
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionTypeDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
-import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventResolutionEntity
-import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.EteMappers
-import java.util.UUID
 
 @Service
 class EteValidationService(
   validationBehaviour: ValidationBehaviour,
-  private val contactOutcomeEntityRepository: ContactOutcomeEntityRepository,
-  private val eteMapper: EteMappers,
 ) : ValidatorWithContext<CourseCompletionResolutionDto, EteValidationService.CourseCompletionValidationContext>(validationBehaviour) {
 
-  class CourseCompletionValidationContext(
+  data class CourseCompletionValidationContext(
     val courseCompletionEvent: EteCourseCompletionEventEntity,
+    val contactOutcomeEntity: ContactOutcomeEntity?,
+    val proposedResolutionEntity: EteCourseCompletionEventResolutionEntity?,
   ) : ValidationContext<CourseCompletionResolutionDto> {
     val existingResolutionEntity: EteCourseCompletionEventResolutionEntity?
       get() = courseCompletionEvent.resolution
-
-    var proposedResolutionEntity: EteCourseCompletionEventResolutionEntity? = null
-
-    var contactOutcomeEntity: ContactOutcomeEntity? = null
   }
 
-  override fun configureContext(value: CourseCompletionResolutionDto, ctx: CourseCompletionValidationContext): CourseCompletionValidationContext {
-    ctx.contactOutcomeEntity = value.creditTimeDetails?.contactOutcomeCode?.let { contactOutcomeEntityRepository.findByCode(it) }
-
-    if (value.type == CourseCompletionResolutionTypeDto.CREDIT_TIME) {
-      ctx.proposedResolutionEntity = eteMapper.toResolutionEntityForCreditTime(
-        id = UUID.randomUUID(),
-        courseCompletionEvent = ctx.courseCompletionEvent,
-        courseCompletionResolution = value,
-        // setting to 0L is fine here because isLogicallyIdentical() only checks this value when
-        // the resolution indicates that an existing appointment is being updated
-        deliusAppointmentIds = listOf(value.creditTimeDetails?.appointmentIdToUpdate ?: 0L),
-      )
-    }
-
-    return ctx
-  }
+  override fun configureContext(value: CourseCompletionResolutionDto, ctx: CourseCompletionValidationContext): CourseCompletionValidationContext = ctx
 
   override fun configureRules() {
     rule {
