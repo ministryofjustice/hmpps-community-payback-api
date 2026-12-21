@@ -37,6 +37,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentsDt
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentsOutcomesResultDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventEntityRepository
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventTriggerType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentTaskEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity.Companion.CODE_ATTENDED_COMPLIED
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ProjectTypeEntity.Companion.GROUP_PLACEMENT_NATIONAL_PROJECT_CODE
@@ -816,6 +817,145 @@ class AdminAppointmentIT : IntegrationTestBase() {
       assertThat(result.results[1].result).isEqualTo(UpdateAppointmentOutcomeResultType.SERVER_ERROR)
 
       domainEventAsserter.assertEventCount("community-payback.appointment.updated", 1)
+    }
+  }
+
+  @Nested
+  @DisplayName("PUT /admin/v2/projects/{projectCode}/appointments/bulk")
+  inner class BulkUpdateV2 {
+
+    private val existingVersion = UUID.randomUUID()
+
+    @BeforeEach
+    fun setUp() {
+      appointmentOutcomeEntityRepository.deleteAll()
+    }
+
+    @Test
+    fun `should return unauthorized if no token`() {
+      webTestClient.put()
+        .uri("/admin/v2/projects/PC01/appointments/bulk")
+        .bodyValue(UpdateAppointmentsDto.valid())
+        .exchange()
+        .expectStatus()
+        .isUnauthorized
+    }
+
+    @Test
+    fun `should return forbidden if no role`() {
+      webTestClient.put()
+        .uri("/admin/v2/projects/PC01/appointments/bulk")
+        .headers(setAuthorisation())
+        .bodyValue(UpdateAppointmentsDto.valid())
+        .exchange()
+        .expectStatus()
+        .isForbidden
+    }
+
+    @Test
+    fun `should return forbidden if wrong role`() {
+      webTestClient.put()
+        .uri("/admin/v2/projects/PC01/appointments/bulk")
+        .headers(setAuthorisation(roles = listOf("ROLE_WRONG")))
+        .bodyValue(UpdateAppointmentsDto.valid())
+        .exchange()
+        .expectStatus()
+        .isForbidden
+    }
+
+    private fun setupExistingAppointment(id: Long, sensitive: Boolean = false) {
+      CommunityPaybackAndDeliusMockServer.Aggregates.setupGetDataMocksForUpdateAppointment(
+        existingAppointment = NDAppointment.validNoOutcome(ctx).copy(
+          id = id,
+          project = NDProjectAndLocation.valid().copy(code = "PC01"),
+          date = LocalDate.now(),
+          event = NDEvent.valid().copy(number = EVENT_NUMBER),
+          case = NDCaseSummary.valid().copy(crn = CRN),
+          pickUpData = NDAppointmentPickUp.valid(),
+          version = existingVersion,
+          sensitive = sensitive,
+        ),
+        project = NDProject.valid(ctx).copy(code = "PC01"),
+        username = "theusername",
+      )
+    }
+
+    private fun callBulkV2(vararg sensitiveUpdates: Pair<Long, Boolean>) = webTestClient.put()
+      .uri("/admin/v2/projects/PC01/appointments/bulk")
+      .addAdminUiAuthHeader("theusername")
+      .bodyValue(
+        UpdateAppointmentsDto(
+          updates = sensitiveUpdates.map { (id, sensitive) ->
+            UpdateAppointmentDto.valid(ctx).copy(deliusId = id, sensitive = sensitive, deliusVersionToUpdate = existingVersion)
+          },
+        ),
+      )
+      .exchange()
+
+    @Test
+    fun `sends all updates to Delius in a single request and records the USER trigger`() {
+      setupExistingAppointment(1234L)
+      setupExistingAppointment(5678L)
+      CommunityPaybackAndDeliusMockServer.setupPutAppointmentsBulkResponse("PC01")
+
+      val result = callBulkV2(1234L to false, 5678L to false)
+        .expectStatus().isOk
+        .bodyAsObject<UpdateAppointmentsOutcomesResultDto>()
+
+      assertThat(result.results.map { it.result }).containsOnly(UpdateAppointmentOutcomeResultType.SUCCESS)
+      CommunityPaybackAndDeliusMockServer.verifyPutAppointmentsBulkRequest("PC01", 2)
+      domainEventAsserter.assertEventCount("community-payback.appointment.updated", 2)
+      assertThat(appointmentOutcomeEntityRepository.findAll())
+        .allMatch { it.triggerType == AppointmentEventTriggerType.USER }
+    }
+
+    @Test
+    fun `returns 200 with mixed results when only some appointments fail validation`() {
+      setupExistingAppointment(1234L)
+      setupExistingAppointment(5678L, sensitive = true)
+      CommunityPaybackAndDeliusMockServer.setupPutAppointmentsBulkResponse("PC01")
+
+      val result = callBulkV2(1234L to false, 5678L to false)
+        .expectStatus().isOk
+        .bodyAsObject<UpdateAppointmentsOutcomesResultDto>()
+
+      assertThat(result.results.map { it.deliusId to it.result }).containsExactly(
+        1234L to UpdateAppointmentOutcomeResultType.SUCCESS,
+        5678L to UpdateAppointmentOutcomeResultType.VALIDATION_ERROR,
+      )
+      CommunityPaybackAndDeliusMockServer.verifyPutAppointmentsBulkRequest("PC01", 1)
+      domainEventAsserter.assertEventCount("community-payback.appointment.updated", 1)
+    }
+
+    @Test
+    fun `returns bad request when every appointment fails validation with the same error`() {
+      val validationMessage = "This appointment has previously been marked as sensitive so this cannot be changed"
+      setupExistingAppointment(1234L, sensitive = true)
+      setupExistingAppointment(5678L, sensitive = true)
+
+      val response = callBulkV2(1234L to false, 5678L to false)
+        .expectStatus().isBadRequest
+        .bodyAsObject<ErrorResponse>()
+
+      assertThat(response.status).isEqualTo(400)
+      assertThat(response.developerMessage).isEqualTo(validationMessage)
+      assertThat(response.userMessage).isEqualTo("Validation failure: $validationMessage")
+      WireMock.verify(0, WireMock.putRequestedFor(WireMock.urlEqualTo("/community-payback-and-delius/projects/PC01/appointments")))
+      domainEventAsserter.assertEventCount("community-payback.appointment.updated", 0)
+    }
+
+    @Test
+    fun `returns internal server error when every appointment fails with a server error`() {
+      setupExistingAppointment(1234L)
+      setupExistingAppointment(5678L)
+      CommunityPaybackAndDeliusMockServer.setupPutAppointmentsBulkResponse("PC01", status = 500)
+
+      val response = callBulkV2(1234L to false, 5678L to false)
+        .expectStatus().is5xxServerError
+        .bodyAsObject<ErrorResponse>()
+
+      assertThat(response.status).isEqualTo(500)
+      domainEventAsserter.assertEventCount("community-payback.appointment.updated", 0)
     }
   }
 }
