@@ -312,18 +312,17 @@ class AutomatedTravelTimeIT : IntegrationTestBase() {
     }
 
     @Test
-    fun `insufficient remaining requirement time for the travel time rejects the update`() {
+    fun `travel time exceeding the remaining requirement time is still applied`() {
       // the 30 minutes credited by the appointment fits, but the 60 minute travel time adjustment doesn't
       setupAppointment(requiredMinutes = 45)
 
       updateAppointment(
         outcomeCode = CODE_ATTENDED_COMPLIED,
         endTime = LocalTime.of(0, 30),
-        expectedStatus = { it.isBadRequest },
       )
 
-      CommunityPaybackAndDeliusMockServer.verifyPostAdjustment(username = USERNAME, count = 0)
-      assertThat(adjustmentEventEntityRepository.findAll()).isEmpty()
+      CommunityPaybackAndDeliusMockServer.verifyPostAdjustment(username = USERNAME, count = 1)
+      assertThat(automatedCreateEvents(appointmentEntity())).hasSize(1)
     }
 
     @Test

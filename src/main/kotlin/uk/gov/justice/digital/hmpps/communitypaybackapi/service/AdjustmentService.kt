@@ -199,7 +199,7 @@ class AdjustmentService(
     adjustmentEventTriggerType: AdjustmentEventTriggerType,
     manualAdjustmentId: UUID? = null,
   ): Validated<AdjustmentDto> {
-    val validationContext = createContext(createAdjustment, upwDetailsId, username)
+    val validationContext = createContext(createAdjustment, upwDetailsId, username, adjustmentEventTriggerType)
     val validationResult = createAdjustment.validate(adjustmentValidationService, validationContext)
 
     return validationResult.map {
@@ -255,12 +255,18 @@ class AdjustmentService(
     }
   }
 
-  private fun createContext(value: CreateAdjustmentDto, upwDetailsId: UnpaidWorkDetailsIdDto, username: String): AdjustmentValidationContext {
+  private fun createContext(
+    value: CreateAdjustmentDto,
+    upwDetailsId: UnpaidWorkDetailsIdDto,
+    username: String,
+    adjustmentEventTriggerType: AdjustmentEventTriggerType,
+  ): AdjustmentValidationContext {
     val reason = adjustmentReasonEntityRepository.findByIdOrNull(value.adjustmentReasonId)
     val appointment = value.appointmentId?.let { appointmentEntityRepository.findByIdOrNull(it) }
     val unpaidWorkDetails = offenderService.ensureUnpaidWorkDetailsExist(upwDetailsId, username)
 
-    val remainingMinutesAllowance = unpaidWorkDetails?.let {
+    // Automated travel time must always be applied, even if it exceeds the remaining requirement
+    val remainingMinutesAllowance = unpaidWorkDetails?.takeIf { adjustmentEventTriggerType != AdjustmentEventTriggerType.AUTOMATED_TRAVEL_TIME }?.let {
       val requiredTime = Duration.ofMinutes(it.requiredMinutes + it.adjustments)
       val completedTime = Duration.ofMinutes(it.completedMinutes)
 
