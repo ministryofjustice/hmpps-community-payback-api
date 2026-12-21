@@ -371,10 +371,13 @@ class SupervisorAppointmentsIT : IntegrationTestBase() {
         .isForbidden
     }
 
+    private val existingVersion = java.util.UUID.randomUUID()
+
     private fun setupExistingAppointment(id: Long) {
       CommunityPaybackAndDeliusMockServer.Aggregates.setupGetDataMocksForUpdateAppointment(
         existingAppointment = NDAppointment.validNoOutcome(ctx).copy(
           id = id,
+          version = existingVersion,
           project = NDProjectAndLocation.valid().copy(code = "PC01"),
           date = LocalDate.now(),
           event = NDEvent.valid().copy(number = EVENT_NUMBER),
@@ -392,8 +395,8 @@ class SupervisorAppointmentsIT : IntegrationTestBase() {
       .bodyValue(
         UpdateAppointmentsDto(
           updates = listOf(
-            UpdateAppointmentDto.valid(ctx).copy(deliusId = 1234L),
-            UpdateAppointmentDto.valid(ctx).copy(deliusId = 5678L),
+            UpdateAppointmentDto.valid(ctx).copy(deliusId = 1234L, deliusVersionToUpdate = existingVersion),
+            UpdateAppointmentDto.valid(ctx).copy(deliusId = 5678L, deliusVersionToUpdate = existingVersion),
           ),
         ),
       )

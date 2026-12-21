@@ -37,6 +37,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentUpdat
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.PendingCredits
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.PreparedAppointmentUpdate
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.SentryService
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.TelemetryService
 import java.time.Duration
 
 @ExtendWith(MockKExtension::class)
@@ -50,6 +51,9 @@ class AppointmentBulkUpdateV2ServiceTest {
 
   @MockK(relaxed = true)
   private lateinit var sentryService: SentryService
+
+  @MockK(relaxed = true)
+  private lateinit var telemetryService: TelemetryService
 
   @InjectMockKs
   private lateinit var service: AppointmentBulkUpdateV2Service
@@ -66,7 +70,7 @@ class AppointmentBulkUpdateV2ServiceTest {
   )
 
   private fun givenPrepared(update: UpdateAppointmentDto): PreparedAppointmentUpdate {
-    val existing = AppointmentDto.valid()
+    val existing = AppointmentDto.valid().copy(version = update.deliusVersionToUpdate)
     val prepared = prepared(update)
     every { appointmentRetrievalService.getAppointment(DeliusAppointmentIdDto(PROJECT_CODE, update.deliusId)) } returns existing
     every { appointmentUpdateService.prepareUpdate(existing, update, TRIGGER, any()) } returns Validated.Passed(prepared, ValidationResult.success())
@@ -178,7 +182,7 @@ class AppointmentBulkUpdateV2ServiceTest {
     val update1 = UpdateAppointmentDto.valid().copy(deliusId = 1L)
     val update2 = UpdateAppointmentDto.valid().copy(deliusId = 2L)
     val prepared1 = PreparedAppointmentUpdate(
-      existingAppointment = AppointmentDto.valid().copy(minutesCredited = 0),
+      existingAppointment = AppointmentDto.valid().copy(minutesCredited = 0, version = update1.deliusVersionToUpdate),
       deliusUpdate = mockk(),
       event = mockk(relaxed = true) {
         every { updateDto } returns update1
@@ -201,6 +205,24 @@ class AppointmentBulkUpdateV2ServiceTest {
     assertThat(adjusted.completedMinutes).isEqualTo(160)
     assertThat(adjusted.completedEteMinutes).isEqualTo(80)
     assertThat(adjusted.remainingEteMinutes).isZero()
+  }
+
+  @Test
+  fun `stale version is reported as VERSION_CONFLICT without being sent to Delius`() {
+    val update1 = UpdateAppointmentDto.valid().copy(deliusId = 1L)
+    val update2 = UpdateAppointmentDto.valid().copy(deliusId = 2L)
+    val prepared1 = givenPrepared(update1)
+    val staleExisting = AppointmentDto.valid().copy(version = java.util.UUID.randomUUID())
+    every { appointmentRetrievalService.getAppointment(DeliusAppointmentIdDto(PROJECT_CODE, 2L)) } returns staleExisting
+    every { appointmentUpdateService.prepareUpdate(staleExisting, update2, TRIGGER, any()) } returns Validated.Passed(prepared(update2), ValidationResult.success())
+
+    val result = run(update1, update2)
+
+    assertThat(result.results.map { it.result }).containsExactly(
+      UpdateAppointmentOutcomeResultType.SUCCESS,
+      UpdateAppointmentOutcomeResultType.VERSION_CONFLICT,
+    )
+    verify(exactly = 1) { appointmentUpdateService.applyPreparedUpdates(PROJECT_CODE, listOf(prepared1)) }
   }
 
   @Test
@@ -231,6 +253,7 @@ class AppointmentBulkUpdateV2ServiceTest {
     assertThat(result.results.map { it.deliusId }).containsExactly(1L, 2L)
     verify(exactly = 0) { appointmentUpdateService.updateAppointment(any(), any(), any()) }
     verify(exactly = 0) { sentryService.captureException(any()) }
+    verify(exactly = 1) { telemetryService.trackEvent("CommunityPaybackBulkUpdateRejected", any(), any()) }
   }
 
   @Test
