@@ -553,6 +553,36 @@ object CommunityPaybackAndDeliusMockServer {
     )
   }
 
+  fun setupPutAppointmentsBulkResponse(
+    projectCode: String,
+    status: Int = 200,
+  ) {
+    WireMock.stubFor(
+      put("/community-payback-and-delius/projects/$projectCode/appointments")
+        .willReturn(
+          aResponse().withStatus(status),
+        ),
+    )
+  }
+
+  fun verifyNoPutAppointmentRequest(
+    projectCode: String,
+    appointmentId: Long,
+  ) {
+    WireMock.verify(0, putRequestedFor(urlEqualTo("/community-payback-and-delius/projects/$projectCode/appointments/$appointmentId")))
+  }
+
+  fun verifyPutAppointmentsBulkRequest(
+    projectCode: String,
+    expectedItemCount: Int,
+  ) {
+    WireMock.verify(
+      1,
+      putRequestedFor(urlEqualTo("/community-payback-and-delius/projects/$projectCode/appointments"))
+        .withRequestBody(matchingJsonPath("$.appointments.length()", equalTo(expectedItemCount.toString()))),
+    )
+  }
+
   fun setupPutAppointment404Response(
     projectCode: String,
     appointmentId: Long,

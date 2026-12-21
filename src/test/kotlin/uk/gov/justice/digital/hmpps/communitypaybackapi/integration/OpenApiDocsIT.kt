@@ -72,6 +72,10 @@ class OpenApiDocsIT : IntegrationTestBase() {
       .isEqualTo("#/components/schemas/UpdateAppointmentsOutcomesResultDto")
       .jsonPath("$.paths['/supervisor/projects/{projectCode}/appointments/bulk'].put.responses['200'].content['application/json'].schema['${'$'}ref']")
       .isEqualTo("#/components/schemas/UpdateAppointmentsOutcomesResultDto")
+      .jsonPath("$.paths['/admin/v2/projects/{projectCode}/appointments/bulk'].put.responses['200'].content['application/json'].schema['${'$'}ref']")
+      .isEqualTo("#/components/schemas/UpdateAppointmentsOutcomesResultDto")
+      .jsonPath("$.paths['/supervisor/v2/projects/{projectCode}/appointments/bulk'].put.responses['200'].content['application/json'].schema['${'$'}ref']")
+      .isEqualTo("#/components/schemas/UpdateAppointmentsOutcomesResultDto")
   }
 
   @Test
