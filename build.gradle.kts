@@ -10,12 +10,25 @@ plugins {
   id("io.sentry.jvm.gradle") version "6.29.0"
 }
 
+val patchedSpringModules = setOf(
+  "spring-aop", "spring-aspects", "spring-beans", "spring-context", "spring-context-support", "spring-core", "spring-expression", "spring-jdbc", "spring-messaging", "spring-orm", "spring-oxm", "spring-tx", "spring-web", "spring-webflux", "spring-webmvc",
+)
+
 configurations {
   testImplementation {
     exclude(group = "org.junit.vintage")
   }
   all {
     exclude(group = "dev.detekt", module = "detekt-report-checkstyle")
+    // The Spring Boot BOM is enforced, so dependency constraints can't override it; force patched versions instead.
+    resolutionStrategy.eachDependency {
+      when {
+        requested.group == "org.springframework" && requested.name in patchedSpringModules ->
+          useVersion("7.1.1") // CVE-2026-59451, CVE-2026-59495, CVE-2026-59496, CVE-2026-123896
+        requested.group == "org.apache.tomcat.embed" ->
+          useVersion("11.0.30") // CVE-2026-95517 and other Tomcat CVEs fixed after 11.0.27
+      }
+    }
   }
 }
 
@@ -78,7 +91,7 @@ detekt {
 configurations.matching { it.name == "detekt" }.all {
   resolutionStrategy.eachDependency {
     if (requested.group == "org.jetbrains.kotlin") {
-      useVersion("2.5.0")
+      useVersion(dev.detekt.gradle.plugin.getSupportedKotlinVersion())
     }
   }
 }
