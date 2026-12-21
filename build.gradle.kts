@@ -5,7 +5,7 @@ plugins {
   id("uk.gov.justice.hmpps.gradle-spring-boot") version "11.1.5"
   kotlin("plugin.spring") version "2.5.0"
   kotlin("plugin.jpa") version "2.5.0"
-  id("dev.detekt") version "2.0.0-alpha.7"
+  id("dev.detekt") version "2.0.0-alpha.8"
   jacoco
   id("io.sentry.jvm.gradle") version "6.29.0"
 }
@@ -78,7 +78,7 @@ detekt {
 configurations.matching { it.name == "detekt" }.all {
   resolutionStrategy.eachDependency {
     if (requested.group == "org.jetbrains.kotlin") {
-      useVersion("2.4.10")
+      useVersion("2.5.0")
     }
   }
 }
