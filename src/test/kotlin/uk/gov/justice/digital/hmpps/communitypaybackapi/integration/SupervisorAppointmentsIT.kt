@@ -340,4 +340,97 @@ class SupervisorAppointmentsIT : IntegrationTestBase() {
         .allMatch { it.triggerType == AppointmentEventTriggerType.SUPERVISOR_USER }
     }
   }
+
+  @Nested
+  @DisplayName("PUT /supervisor/v2/projects/{projectCode}/appointments/bulk")
+  inner class BulkUpdateV2 {
+
+    @BeforeEach
+    fun setUp() {
+      appointmentOutcomeEntityRepository.deleteAll()
+    }
+
+    @Test
+    fun `should return unauthorized if no token`() {
+      webTestClient.put()
+        .uri("/supervisor/v2/projects/PC01/appointments/bulk")
+        .bodyValue(UpdateAppointmentsDto.valid())
+        .exchange()
+        .expectStatus()
+        .isUnauthorized
+    }
+
+    @Test
+    fun `should return forbidden if wrong role`() {
+      webTestClient.put()
+        .uri("/supervisor/v2/projects/PC01/appointments/bulk")
+        .headers(setAuthorisation(roles = listOf("ROLE_WRONG")))
+        .bodyValue(UpdateAppointmentsDto.valid())
+        .exchange()
+        .expectStatus()
+        .isForbidden
+    }
+
+    private fun setupExistingAppointment(id: Long) {
+      CommunityPaybackAndDeliusMockServer.Aggregates.setupGetDataMocksForUpdateAppointment(
+        existingAppointment = NDAppointment.validNoOutcome(ctx).copy(
+          id = id,
+          project = NDProjectAndLocation.valid().copy(code = "PC01"),
+          date = LocalDate.now(),
+          event = NDEvent.valid().copy(number = EVENT_NUMBER),
+          case = NDCaseSummary.valid().copy(crn = CRN),
+          pickUpData = NDAppointmentPickUp.valid(),
+        ),
+        project = NDProject.valid(ctx).copy(code = "PC01"),
+        username = "theusername",
+      )
+    }
+
+    private fun callBulkV2() = webTestClient.put()
+      .uri("/supervisor/v2/projects/PC01/appointments/bulk")
+      .addSupervisorUiAuthHeader("theusername")
+      .bodyValue(
+        UpdateAppointmentsDto(
+          updates = listOf(
+            UpdateAppointmentDto.valid(ctx).copy(deliusId = 1234L),
+            UpdateAppointmentDto.valid(ctx).copy(deliusId = 5678L),
+          ),
+        ),
+      )
+      .exchange()
+      .expectStatus()
+      .isOk
+      .bodyAsObject<UpdateAppointmentsOutcomesResultDto>()
+
+    @Test
+    fun `sends all updates to Delius in a single request`() {
+      setupExistingAppointment(1234L)
+      setupExistingAppointment(5678L)
+      CommunityPaybackAndDeliusMockServer.setupPutAppointmentsBulkResponse("PC01")
+
+      val result = callBulkV2()
+
+      assertThat(result.results.map { it.result }).containsOnly(UpdateAppointmentOutcomeResultType.SUCCESS)
+
+      CommunityPaybackAndDeliusMockServer.verifyPutAppointmentsBulkRequest("PC01", 2)
+      domainEventAsserter.assertEventCount("community-payback.appointment.updated", 2)
+      assertThat(appointmentOutcomeEntityRepository.findAll())
+        .allMatch { it.triggerType == AppointmentEventTriggerType.SUPERVISOR_USER }
+    }
+
+    @Test
+    fun `reports a Delius rejection for every appointment without updating them individually`() {
+      setupExistingAppointment(1234L)
+      setupExistingAppointment(5678L)
+      CommunityPaybackAndDeliusMockServer.setupPutAppointmentsBulkResponse("PC01", status = 409)
+
+      val result = callBulkV2()
+
+      assertThat(result.results.map { it.result }).containsOnly(UpdateAppointmentOutcomeResultType.VERSION_CONFLICT)
+      CommunityPaybackAndDeliusMockServer.verifyPutAppointmentsBulkRequest("PC01", 2)
+      CommunityPaybackAndDeliusMockServer.verifyNoPutAppointmentRequest("PC01", 1234L)
+      CommunityPaybackAndDeliusMockServer.verifyNoPutAppointmentRequest("PC01", 5678L)
+      domainEventAsserter.assertEventCount("community-payback.appointment.updated", 0)
+    }
+  }
 }

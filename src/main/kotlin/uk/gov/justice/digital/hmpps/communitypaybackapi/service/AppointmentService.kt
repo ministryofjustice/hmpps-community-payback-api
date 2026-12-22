@@ -15,6 +15,7 @@ import java.time.LocalDate
 @Service
 class AppointmentService(
   private val appointmentBulkUpdateService: AppointmentBulkUpdateService,
+  private val appointmentBulkUpdateV2Service: AppointmentBulkUpdateV2Service,
   private val appointmentCreationService: AppointmentCreationService,
   private val appointmentRetrievalService: AppointmentRetrievalService,
   private val appointmentUpdateService: AppointmentUpdateService,
@@ -75,4 +76,10 @@ class AppointmentService(
     request: UpdateAppointmentsDto,
     trigger: AppointmentEventTrigger,
   ) = appointmentBulkUpdateService.updateAppointments(projectCode, request, trigger)
+
+  fun updateAppointmentsV2(
+    projectCode: String,
+    request: UpdateAppointmentsDto,
+    trigger: AppointmentEventTrigger,
+  ) = appointmentBulkUpdateV2Service.updateAppointments(projectCode, request, trigger)
 }
