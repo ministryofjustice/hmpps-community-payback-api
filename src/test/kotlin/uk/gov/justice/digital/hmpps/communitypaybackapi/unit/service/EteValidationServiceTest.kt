@@ -1,11 +1,9 @@
 package uk.gov.justice.digital.hmpps.communitypaybackapi.unit.service
 
-import io.mockk.every
 import io.mockk.impl.annotations.InjectMockKs
 import io.mockk.impl.annotations.RelaxedMockK
 import io.mockk.junit5.MockKExtension
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -16,14 +14,12 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionDont
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionTypeDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
-import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventResolutionEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.EteValidationService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.EteValidationService.CourseCompletionValidationContext
-import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.EteMappers
 import uk.gov.justice.digital.hmpps.communitypaybackapi.unit.common.validation.hasErrors
 import uk.gov.justice.digital.hmpps.communitypaybackapi.unit.common.validation.hasNoErrors
 import uk.gov.justice.digital.hmpps.communitypaybackapi.unit.common.validation.hasNoWarnings
@@ -34,12 +30,6 @@ class EteValidationServiceTest {
 
   @RelaxedMockK
   lateinit var validationBehaviour: ValidationBehaviour
-
-  @RelaxedMockK
-  lateinit var contactOutcomeEntityRepository: ContactOutcomeEntityRepository
-
-  @RelaxedMockK
-  lateinit var eteMappers: EteMappers
 
   @InjectMockKs
   private lateinit var eteValidationService: EteValidationService
@@ -65,18 +55,19 @@ class EteValidationServiceTest {
         resolution = null,
       )
 
-      @BeforeEach
-      fun baselineMocks() {
-        every {
-          contactOutcomeEntityRepository.findByCode(CONTACT_OUTCOME_CODE)
-        } returns ContactOutcomeEntity.valid()
-      }
+      val baselineContactOutcomeEntity = ContactOutcomeEntity.valid()
+
+      val baselineProposedResolutionEntity = EteCourseCompletionEventResolutionEntity.valid()
 
       @Test
       fun success() {
         val result = eteValidationService.validate(
           baselineCourseCompletionResolution,
-          CourseCompletionValidationContext(baselineCourseCompletionEvent),
+          CourseCompletionValidationContext(
+            baselineCourseCompletionEvent,
+            baselineContactOutcomeEntity,
+            baselineProposedResolutionEntity,
+          ),
         )
 
         assertThat(result).hasNoErrors()
@@ -93,7 +84,11 @@ class EteValidationServiceTest {
           baselineCourseCompletionResolution.copy(
             crn = null,
           ),
-          CourseCompletionValidationContext(baselineCourseCompletionEvent),
+          CourseCompletionValidationContext(
+            baselineCourseCompletionEvent,
+            baselineContactOutcomeEntity,
+            baselineProposedResolutionEntity,
+          ),
         )
 
         assertThat(result).hasErrors(expectedErrors)
@@ -110,7 +105,11 @@ class EteValidationServiceTest {
           baselineCourseCompletionResolution.copy(
             creditTimeDetails = null,
           ),
-          CourseCompletionValidationContext(baselineCourseCompletionEvent),
+          CourseCompletionValidationContext(
+            baselineCourseCompletionEvent,
+            baselineContactOutcomeEntity,
+            baselineProposedResolutionEntity,
+          ),
         )
 
         assertThat(result).hasErrors(expectedErrors)
@@ -119,9 +118,6 @@ class EteValidationServiceTest {
 
       @Test
       fun `error if invalid contact outcome code`() {
-        every {
-          contactOutcomeEntityRepository.findByCode(CONTACT_OUTCOME_CODE)
-        } returns null
         val expectedErrors = listOf(
           ValidationResultItem(
             "$.creditTimeDetails.contactOutcomeCode",
@@ -132,7 +128,11 @@ class EteValidationServiceTest {
 
         val result = eteValidationService.validate(
           baselineCourseCompletionResolution,
-          CourseCompletionValidationContext(baselineCourseCompletionEvent),
+          CourseCompletionValidationContext(
+            baselineCourseCompletionEvent,
+            null,
+            baselineProposedResolutionEntity,
+          ),
         )
 
         assertThat(result).hasErrors(expectedErrors)
@@ -153,11 +153,17 @@ class EteValidationServiceTest {
         resolution = null,
       )
 
+      val baselineContactOutcomeEntity = ContactOutcomeEntity.valid()
+
       @Test
       fun success() {
         val result = eteValidationService.validate(
           baselineCourseCompletionResolution,
-          CourseCompletionValidationContext(baselineCourseCompletionEvent),
+          CourseCompletionValidationContext(
+            baselineCourseCompletionEvent,
+            baselineContactOutcomeEntity,
+            null,
+          ),
         )
 
         assertThat(result).hasNoErrors()
@@ -174,7 +180,11 @@ class EteValidationServiceTest {
           baselineCourseCompletionResolution.copy(
             dontCreditTimeDetails = null,
           ),
-          CourseCompletionValidationContext(baselineCourseCompletionEvent),
+          CourseCompletionValidationContext(
+            baselineCourseCompletionEvent,
+            baselineContactOutcomeEntity,
+            null,
+          ),
         )
 
         assertThat(result).hasErrors(expectedErrors)
@@ -184,13 +194,6 @@ class EteValidationServiceTest {
 
     @Nested
     inner class ExistingResolution {
-
-      @BeforeEach
-      fun baselineMocks() {
-        every {
-          contactOutcomeEntityRepository.findByCode(CONTACT_OUTCOME_CODE)
-        } returns ContactOutcomeEntity.valid()
-      }
 
       val baselineCourseCompletionOutcome = CourseCompletionResolutionDto.valid().copy(
         type = CourseCompletionResolutionTypeDto.CREDIT_TIME,
@@ -203,6 +206,10 @@ class EteValidationServiceTest {
         resolution = null,
       )
 
+      val baselineContactOutcomeEntity = ContactOutcomeEntity.valid()
+
+      val baselineProposedResolutionEntity = EteCourseCompletionEventResolutionEntity.valid()
+
       @Test
       fun `if no existing resolution, is valid`() {
         val result = eteValidationService.validate(
@@ -211,6 +218,8 @@ class EteValidationServiceTest {
             baselineCourseCompletionEvent.copy(
               resolution = null,
             ),
+            baselineContactOutcomeEntity,
+            baselineProposedResolutionEntity,
           ),
         )
 
@@ -228,18 +237,13 @@ class EteValidationServiceTest {
           resolution = EteCourseCompletionEventResolutionEntity.valid(),
         )
 
-        every {
-          eteMappers.toResolutionEntityForCreditTime(
-            id = any(),
-            courseCompletionEvent = courseCompletionEvent,
-            courseCompletionResolution = baselineCourseCompletionOutcome,
-            deliusAppointmentIds = listOf(baselineCourseCompletionOutcome.creditTimeDetails!!.appointmentIdToUpdate!!),
-          )
-        } returns courseCompletionEvent.resolution!!.copy()
-
         val result = eteValidationService.validate(
           baselineCourseCompletionOutcome,
-          CourseCompletionValidationContext(courseCompletionEvent),
+          CourseCompletionValidationContext(
+            courseCompletionEvent,
+            baselineContactOutcomeEntity,
+            courseCompletionEvent.resolution!!.copy(),
+          ),
         )
 
         assertThat(result).hasNoErrors()
@@ -260,20 +264,15 @@ class EteValidationServiceTest {
           ),
         )
 
-        every {
-          eteMappers.toResolutionEntityForCreditTime(
-            id = any(),
-            courseCompletionEvent = courseCompletionEvent,
-            courseCompletionResolution = baselineCourseCompletionOutcome,
-            deliusAppointmentIds = listOf(baselineCourseCompletionOutcome.creditTimeDetails!!.appointmentIdToUpdate!!),
-          )
-        } returns courseCompletionEvent.resolution!!.copy(
-          projectCode = "some other project code",
-        )
-
         val result = eteValidationService.validate(
           baselineCourseCompletionOutcome,
-          CourseCompletionValidationContext(courseCompletionEvent),
+          CourseCompletionValidationContext(
+            courseCompletionEvent,
+            baselineContactOutcomeEntity,
+            courseCompletionEvent.resolution!!.copy(
+              projectCode = "some other project code",
+            ),
+          ),
         )
 
         assertThat(result).hasErrors(expectedErrors)

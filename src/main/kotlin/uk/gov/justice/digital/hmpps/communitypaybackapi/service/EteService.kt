@@ -29,6 +29,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.BadReques
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.ConflictException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventTriggerType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntityRepository.CourseFailureFilter
@@ -57,6 +58,7 @@ class EteService(
   private val courseCompletionAutoResolutionService: CourseCompletionAutoResolutionService,
   private val offenderService: OffenderService,
   private val projectService: ProjectService,
+  private val contactOutcomeEntityRepository: ContactOutcomeEntityRepository,
 
   @Value("\${course.completions.auto-resolution.enabled:false}")
   private val courseCompletionAutoResolutionEnabled: Boolean,
@@ -190,7 +192,7 @@ class EteService(
     val lockedEventId = lockCourseCompletionForResolution(eteCourseCompletionEventId)
     val courseCompletionEvent = getEventOrError(lockedEventId)
 
-    val validationContext = CourseCompletionValidationContext(courseCompletionEvent)
+    val validationContext = createContext(courseCompletionResolution, courseCompletionEvent)
     val validationResult = eteValidationService.validate(courseCompletionResolution, validationContext)
     if (validationResult.hasErrors) {
       throwValidationError(validationResult.errors[0])
@@ -211,6 +213,29 @@ class EteService(
         triggeredAt = OffsetDateTime.now(),
         triggeredBy = contextService.getUserName(),
       ),
+    )
+  }
+
+  private fun createContext(value: CourseCompletionResolutionDto, courseCompletionEvent: EteCourseCompletionEventEntity): CourseCompletionValidationContext {
+    val contactOutcomeEntity = value.creditTimeDetails?.contactOutcomeCode?.let { contactOutcomeEntityRepository.findByCode(it) }
+
+    val proposedResolutionEntity = when (value.type) {
+      CourseCompletionResolutionTypeDto.CREDIT_TIME ->
+        eteMapper.toResolutionEntityForCreditTime(
+          id = UUID.randomUUID(),
+          courseCompletionEvent = courseCompletionEvent,
+          courseCompletionResolution = value,
+          // setting to 0L is fine here because isLogicallyIdentical() only checks this value when
+          // the resolution indicates that an existing appointment is being updated
+          deliusAppointmentIds = listOf(value.creditTimeDetails?.appointmentIdToUpdate ?: 0L),
+        )
+      else -> null
+    }
+
+    return CourseCompletionValidationContext(
+      courseCompletionEvent = courseCompletionEvent,
+      contactOutcomeEntity = contactOutcomeEntity,
+      proposedResolutionEntity = proposedResolutionEntity,
     )
   }
 
