@@ -1,6 +1,7 @@
 package uk.gov.justice.digital.hmpps.communitypaybackapi.service
 
 import org.springframework.stereotype.Service
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.FindResult
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.onOrAfter
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationBehaviour
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationContext
@@ -8,100 +9,53 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Valida
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentCommandDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentDto
-import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.OffenderNameDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.PickUpLocationDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectTypeGroupDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsDto
-import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsIdDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.derivePenaltyMinutesDuration
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
-import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentValidationService.AppointmentValidationContext
-import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentValidationService.AppointmentValidationContext.Create
-import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentValidationService.AppointmentValidationContext.Update
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toDayOfWeek
 import java.time.Duration
 import java.time.LocalDateTime
 
 abstract class AppointmentValidationService<T : AppointmentCommandDto, TContext : AppointmentValidationContext>(
   validationBehaviour: ValidationBehaviour,
-  protected val contactOutcomeEntityRepository: ContactOutcomeEntityRepository,
-  protected val offenderService: OffenderService,
-  protected val projectService: ProjectService,
-  protected val providerService: ProviderService,
-  protected val appointmentCalculationService: AppointmentCalculationService,
 ) : ValidatorWithContext<T, TContext>(validationBehaviour) {
 
-  sealed class AppointmentValidationContext : ValidationContext<AppointmentCommandDto> {
-    var project: ProjectDto? = null
-    var contactOutcome: FindResult<ContactOutcomeEntity> = FindResult.None()
-    var pickUpLocation: FindResult<PickUpLocationDto> = FindResult.None()
-    var unpaidWorkDetails: UnpaidWorkDetailsDto? = null
-    var timeToCredit: Duration? = null
-
+  sealed class AppointmentValidationContext(
+    open val project: ProjectDto?,
+    open val contactOutcome: FindResult<ContactOutcomeEntity>,
+    open val pickUpLocation: FindResult<PickUpLocationDto>,
+    open val unpaidWorkDetails: UnpaidWorkDetailsDto?,
+    open val timeToCredit: Duration?,
+  ) : ValidationContext<AppointmentCommandDto> {
     open val appointmentTimeAlreadyCredited: Duration
       get() = Duration.ZERO
 
-    class Create : AppointmentValidationContext()
+    data class Create(
+      override val project: ProjectDto?,
+      override val contactOutcome: FindResult<ContactOutcomeEntity>,
+      override val pickUpLocation: FindResult<PickUpLocationDto>,
+      override val unpaidWorkDetails: UnpaidWorkDetailsDto?,
+      override val timeToCredit: Duration?,
+    ) : AppointmentValidationContext(project, contactOutcome, pickUpLocation, unpaidWorkDetails, timeToCredit)
 
-    class Update(
+    data class Update(
+      override val project: ProjectDto?,
+      override val contactOutcome: FindResult<ContactOutcomeEntity>,
+      override val unpaidWorkDetails: UnpaidWorkDetailsDto?,
+      override val timeToCredit: Duration?,
       val existingAppointment: AppointmentDto,
-      unpaidWorkDetailsWithName: UnpaidWorkDetailsWithName?,
-    ) : AppointmentValidationContext() {
-      val offenderName: OffenderNameDto? = unpaidWorkDetailsWithName?.offenderName
-
-      init {
-        unpaidWorkDetails = unpaidWorkDetailsWithName?.unpaidWorkDetails
-      }
-
+    ) : AppointmentValidationContext(project, contactOutcome, FindResult.None(), unpaidWorkDetails, timeToCredit) {
       override val appointmentTimeAlreadyCredited: Duration
         get() = existingAppointment.minutesCredited?.let { Duration.ofMinutes(it) } ?: Duration.ZERO
     }
   }
 
-  sealed interface FindResult<T> {
-    class None<T> : FindResult<T>
-    class Unknown<T> : FindResult<T>
-    data class Found<T>(private val inner: T) : FindResult<T> {
-      override val value: T?
-        get() = this.inner
-    }
-
-    val value: T?
-      get() = null
-
-    companion object {
-      fun <T> find(code: String?, findFunc: (String) -> T?): FindResult<T> = code?.let {
-        when (val entity = findFunc(it)) {
-          null -> Unknown()
-          else -> Found(entity)
-        }
-      } ?: None()
-    }
-  }
-
-  final override fun configureContext(value: T, ctx: TContext): TContext {
-    val upwDetailsId = getUpwDetailsId(value, ctx)
-    val project = getProject(value, ctx)
-
-    if (project != null) {
-      ctx.project = project
-      ctx.pickUpLocation = findPickUpLocation(project, getPickUpLocationCode(value, ctx))
-    }
-
-    ctx.contactOutcome = findContactOutcome(value.contactOutcomeCode)
-    configureUnpaidWorkDetails(upwDetailsId, ctx)
-    ctx.timeToCredit = appointmentCalculationService.minutesToCredit(
-      contactOutcome = ctx.contactOutcome.value,
-      startTime = value.startTime,
-      endTime = value.endTime,
-      penaltyMinutes = value.attendanceData?.derivePenaltyMinutesDuration(),
-    )
-
-    return ctx
-  }
+  final override fun configureContext(value: T, ctx: TContext): TContext = ctx
 
   override fun configureRules() {
     rule {
@@ -297,39 +251,14 @@ abstract class AppointmentValidationService<T : AppointmentCommandDto, TContext 
 
   private val TContext.remainingEteTime: Duration
     get() = Duration.ofMinutes(unpaidWorkDetails!!.remainingEteMinutes) + appointmentTimeAlreadyCredited
-
-  protected open fun configureUnpaidWorkDetails(upwDetailsId: UnpaidWorkDetailsIdDto, ctx: TContext) {
-    ctx.unpaidWorkDetails = offenderService.getUnpaidWorkDetails(upwDetailsId)
-  }
-
-  protected abstract fun getUpwDetailsId(value: T, ctx: TContext): UnpaidWorkDetailsIdDto
-  protected abstract fun getProject(value: T, ctx: TContext): ProjectDto?
-  protected abstract fun getPickUpLocationCode(value: T, ctx: TContext): String?
-
-  protected fun findContactOutcome(code: String?) = FindResult.find(code) { contactOutcomeEntityRepository.findByCode(it) }
-  protected fun findPickUpLocation(project: ProjectDto, locationCode: String?) = FindResult.find(locationCode) { providerService.getPickupLocation(project.getTeamId(), it) }
 }
 
 @Service
 class CreateAppointmentValidationService(
   validationBehaviour: ValidationBehaviour,
-  contactOutcomeEntityRepository: ContactOutcomeEntityRepository,
-  offenderService: OffenderService,
-  projectService: ProjectService,
-  providerService: ProviderService,
-  appointmentCalculationService: AppointmentCalculationService,
 ) : AppointmentValidationService<CreateAppointmentDto, AppointmentValidationContext.Create>(
   validationBehaviour,
-  contactOutcomeEntityRepository,
-  offenderService,
-  projectService,
-  providerService,
-  appointmentCalculationService,
 ) {
-  override fun getUpwDetailsId(value: CreateAppointmentDto, ctx: Create): UnpaidWorkDetailsIdDto = UnpaidWorkDetailsIdDto(value.crn, value.deliusEventNumber)
-  override fun getProject(value: CreateAppointmentDto, ctx: Create): ProjectDto? = projectService.getProject(value.projectCode)
-  override fun getPickUpLocationCode(value: CreateAppointmentDto, ctx: Create): String? = value.pickUpLocationCode
-
   override fun CreateAppointmentDto.getProjectCode(ctx: AppointmentValidationContext.Create) = this.projectCode
   override fun CreateAppointmentDto.getCrn(ctx: AppointmentValidationContext.Create) = this.crn
   override fun CreateAppointmentDto.getDeliusEventNumber(ctx: AppointmentValidationContext.Create) = this.deliusEventNumber
@@ -338,18 +267,8 @@ class CreateAppointmentValidationService(
 @Service
 class UpdateAppointmentValidationService(
   validationBehaviour: ValidationBehaviour,
-  contactOutcomeEntityRepository: ContactOutcomeEntityRepository,
-  offenderService: OffenderService,
-  projectService: ProjectService,
-  providerService: ProviderService,
-  appointmentCalculationService: AppointmentCalculationService,
 ) : AppointmentValidationService<UpdateAppointmentDto, AppointmentValidationContext.Update>(
   validationBehaviour,
-  contactOutcomeEntityRepository,
-  offenderService,
-  projectService,
-  providerService,
-  appointmentCalculationService,
 ) {
   override fun configureRules() {
     super.configureRules()
@@ -363,14 +282,6 @@ class UpdateAppointmentValidationService(
       }
     }
   }
-
-  override fun configureUnpaidWorkDetails(upwDetailsId: UnpaidWorkDetailsIdDto, ctx: Update) {
-    // Unpaid work details are supplied by the caller when constructing the context
-  }
-
-  override fun getUpwDetailsId(value: UpdateAppointmentDto, ctx: Update): UnpaidWorkDetailsIdDto = UnpaidWorkDetailsIdDto(ctx.existingAppointment.offender.crn, ctx.existingAppointment.deliusEventNumber)
-  override fun getProject(value: UpdateAppointmentDto, ctx: Update): ProjectDto? = projectService.getProject(value.resolveProjectCode(ctx.existingAppointment))
-  override fun getPickUpLocationCode(value: UpdateAppointmentDto, ctx: Update): String? = null
 
   override fun UpdateAppointmentDto.getProjectCode(ctx: AppointmentValidationContext.Update) = this.resolveProjectCode(ctx.existingAppointment)
   override fun UpdateAppointmentDto.getCrn(ctx: AppointmentValidationContext.Update) = ctx.existingAppointment.offender.crn

@@ -33,6 +33,7 @@ class AppointmentCreationService(
   private val appointmentEntityRepository: AppointmentEntityRepository,
   private val springEventPublisher: SpringEventPublisher,
   private val appointmentIdGenerator: AppointmentIdGenerator,
+  private val validationContextBuilder: CreateAppointmentValidationContextBuilder,
 ) {
 
   private companion object {
@@ -147,7 +148,7 @@ class AppointmentCreationService(
   }
 
   private fun getValidatedCreate(id: UUID, createAppointment: CreateAppointmentDto): Validated<AppointmentToCreate> {
-    val ctx = AppointmentValidationService.AppointmentValidationContext.Create()
+    val ctx = validationContextBuilder.createContext(createAppointment)
 
     return createAppointment.validate(createAppointmentValidationService, ctx).map { AppointmentToCreate(id, it!!, ctx) }
   }

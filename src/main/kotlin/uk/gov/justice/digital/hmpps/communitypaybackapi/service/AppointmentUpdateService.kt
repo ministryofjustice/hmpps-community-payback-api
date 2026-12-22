@@ -13,6 +13,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsIdD
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.ConflictException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.InternalServerErrorException
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentValidationService.AppointmentValidationContext.Update
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.CommunityPaybackSpringEvent.AppointmentUpdatedEvent
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.SpringEventPublisher
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toNDUpdateAppointment
@@ -26,6 +27,7 @@ class AppointmentUpdateService(
   private val projectService: ProjectService,
   private val offenderService: OffenderService,
   private val springEventPublisher: SpringEventPublisher,
+  private val validationContextBuilder: UpdateAppointmentValidationContextBuilder,
 ) {
   private companion object {
     private val log = LoggerFactory.getLogger(this::class.java)
@@ -38,7 +40,7 @@ class AppointmentUpdateService(
     trigger: AppointmentEventTrigger,
   ): Validated<Unit> = getValidatedUpdate(existingAppointment, update).map { appointmentToUpdate ->
     val existingAppointment = existingAppointment.withPickUpClearedIfTeamChanged(appointmentToUpdate!!)
-    val appointmentEntity = appointmentRetrievalService.getOrCreateAppointmentEntity(existingAppointment, appointmentToUpdate!!.ctx.offenderName)
+    val appointmentEntity = appointmentRetrievalService.getOrCreateAppointmentEntity(existingAppointment, appointmentToUpdate.unpaidWorkDetailsWithName?.offenderName)
 
     val updateEventDetails = AppointmentUpdatedEvent(
       updateDto = appointmentToUpdate.dto,
@@ -87,9 +89,9 @@ class AppointmentUpdateService(
     val unpaidWorkDetailsWithName = offenderService.getUnpaidWorkDetailsWithName(
       UnpaidWorkDetailsIdDto(existingAppointment.offender.crn, existingAppointment.deliusEventNumber),
     )
-    val ctx = AppointmentValidationService.AppointmentValidationContext.Update(existingAppointment, unpaidWorkDetailsWithName)
+    val ctx = validationContextBuilder.createContext(update, existingAppointment, unpaidWorkDetailsWithName?.unpaidWorkDetails)
 
-    return update.validate(updateAppointmentValidationService, ctx).map { AppointmentToUpdate(it!!, ctx) }
+    return update.validate(updateAppointmentValidationService, ctx).map { AppointmentToUpdate(it!!, ctx, unpaidWorkDetailsWithName) }
   }
 
   @SuppressWarnings("detekt:SwallowedException")
@@ -115,5 +117,5 @@ class AppointmentUpdateService(
     }
   }
 
-  private data class AppointmentToUpdate(val dto: UpdateAppointmentDto, val ctx: AppointmentValidationService.AppointmentValidationContext.Update)
+  private data class AppointmentToUpdate(val dto: UpdateAppointmentDto, val ctx: Update, val unpaidWorkDetailsWithName: UnpaidWorkDetailsWithName?)
 }
