@@ -6,8 +6,6 @@ import org.springframework.stereotype.Service
 import org.springframework.web.reactive.function.client.WebClientResponseException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.CommunityPaybackAndDeliusClient
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Validated
-import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResult
-import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResultItem
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.map
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.validate
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
@@ -38,23 +36,6 @@ class AppointmentUpdateService(
     existingAppointment: AppointmentDto,
     update: UpdateAppointmentDto,
     trigger: AppointmentEventTrigger,
-  ): Validated<Unit> {
-    val sideEffectErrors = mutableListOf<ValidationResultItem>()
-    val validated = applyUpdate(existingAppointment, update, trigger, sideEffectErrors)
-
-    // Not thrown, so the appointment update is committed while the caller still receives the errors
-    return if (sideEffectErrors.isEmpty()) {
-      validated
-    } else {
-      Validated.Failed(ValidationResult(validated.result.errors + sideEffectErrors, validated.result.warnings))
-    }
-  }
-
-  private fun applyUpdate(
-    existingAppointment: AppointmentDto,
-    update: UpdateAppointmentDto,
-    trigger: AppointmentEventTrigger,
-    sideEffectErrors: MutableList<ValidationResultItem>,
   ): Validated<Unit> = getValidatedUpdate(existingAppointment, update).map { appointmentToUpdate ->
     val existingAppointment = existingAppointment.withPickUpClearedIfTeamChanged(appointmentToUpdate!!)
     val appointmentEntity = appointmentRetrievalService.getOrCreateAppointmentEntity(existingAppointment, appointmentToUpdate!!.ctx.offenderName)
@@ -78,7 +59,6 @@ class AppointmentUpdateService(
     updateDelius(existingAppointment, appointmentToUpdate)
 
     springEventPublisher.publishEvent(updateEventDetails)
-    sideEffectErrors += updateEventDetails.sideEffectErrors
   }
 
   private fun AppointmentDto.withPickUpClearedIfTeamChanged(appointmentToUpdate: AppointmentToUpdate): AppointmentDto {

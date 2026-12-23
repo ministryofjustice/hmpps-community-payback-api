@@ -13,6 +13,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Validated
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidatedException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResult
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResultItem
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAdjustmentDto
@@ -42,6 +43,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentServic
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentEventTrigger
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AutomatedTravelTimeService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.DeleteAdjustmentResult
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.TravelTimeIssues
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.CommunityPaybackSpringEvent.AppointmentCreatedEvent
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.CommunityPaybackSpringEvent.AppointmentUpdatedEvent
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.SentryService
@@ -85,6 +87,8 @@ class AutomatedTravelTimeServiceTest {
     every { adjustmentService.createAdjustment(any(), any(), any(), any(), any(), any(), any()) } returns Validated.Passed(null, ValidationResult.success())
   }
 
+  private val travelTimeIssues = TravelTimeIssues()
+
   private fun setupService(providerCodes: List<String>) {
     service = AutomatedTravelTimeService(
       adjustmentService = adjustmentService,
@@ -93,6 +97,7 @@ class AutomatedTravelTimeServiceTest {
       adjustmentEventEntityRepository = adjustmentEventEntityRepository,
       adjustmentReasonEntityRepository = adjustmentReasonEntityRepository,
       sentryService = sentryService,
+      travelTimeIssues = travelTimeIssues,
     )
   }
 
@@ -301,14 +306,24 @@ class AutomatedTravelTimeServiceTest {
     }
 
     @Test
-    fun `travel time exceeding the requirement is collected on the event rather than thrown`() {
+    fun `travel time exceeding the requirement is collected rather than thrown when collecting`() {
       val error = ValidationResultItem("$.startTime", "TRAVEL_TIME_EXCEEDS_REMAINING_REQUIREMENT_TIME", emptyMap())
       every { adjustmentService.createAdjustment(any(), any(), any(), any(), any(), any(), any()) } returns Validated.Failed(ValidationResult(listOf(error), emptyList()))
-      val event = updatedEvent()
+      travelTimeIssues.startCollecting()
 
-      service.onAppointmentUpdated(event)
+      service.onAppointmentUpdated(updatedEvent())
 
-      assertThat(event.sideEffectErrors).containsExactly(error)
+      val result = travelTimeIssues.applyTo(Validated.Passed(Unit, ValidationResult.success()))
+      assertThat(result).isInstanceOf(Validated.Failed::class.java)
+      assertThat(result.result.errors).containsExactly(error)
+    }
+
+    @Test
+    fun `travel time exceeding the requirement is thrown when not collecting`() {
+      val error = ValidationResultItem("$.startTime", "TRAVEL_TIME_EXCEEDS_REMAINING_REQUIREMENT_TIME", emptyMap())
+      every { adjustmentService.createAdjustment(any(), any(), any(), any(), any(), any(), any()) } returns Validated.Failed(ValidationResult(listOf(error), emptyList()))
+
+      assertThatThrownBy { service.onAppointmentUpdated(updatedEvent()) }.isInstanceOf(ValidatedException::class.java)
     }
 
     @Test

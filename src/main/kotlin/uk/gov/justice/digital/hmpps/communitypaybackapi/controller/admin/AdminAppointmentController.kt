@@ -41,6 +41,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventT
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentEventTrigger
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ContextService
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.TravelTimeIssues
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ApiResponse as ApiResponseBody
@@ -53,6 +54,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.common.ApiResponse as Ap
 class AdminAppointmentController(
   private val appointmentService: AppointmentService,
   private val contextService: ContextService,
+  private val travelTimeIssues: TravelTimeIssues,
 ) {
 
   @GetMapping(
@@ -133,6 +135,7 @@ class AdminAppointmentController(
     val id = DeliusAppointmentIdDto(projectCode, update.deliusId)
     val existingAppointment = appointmentService.getAppointment(id) ?: notFound("Appointment", id)
 
+    travelTimeIssues.startCollecting()
     val updatedAppointment = appointmentService.updateAppointment(
       existingAppointment = existingAppointment,
       update = update,
@@ -143,7 +146,8 @@ class AdminAppointmentController(
       ),
     )
 
-    return ApiResponseBody.fromValidated(updatedAppointment).toResponseEntity()
+    // The appointment update is kept, but the user is told if travel time could not be applied
+    return ApiResponseBody.fromValidated(travelTimeIssues.applyTo(updatedAppointment)).toResponseEntity()
   }
 
   @PostMapping(
