@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.event.EventListener
 import org.springframework.stereotype.Service
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Validated
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.orThrow
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAdjustmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAdjustmentTypeDto
@@ -17,6 +18,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentEventEn
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentEventTriggerType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentReasonEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntity
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventTriggerType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ProjectTypeGroup
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.CommunityPaybackSpringEvent.AppointmentCreatedEvent
@@ -33,10 +35,12 @@ class AutomatedTravelTimeService(
   private val adjustmentEventEntityRepository: AdjustmentEventEntityRepository,
   private val adjustmentReasonEntityRepository: AdjustmentReasonEntityRepository,
   private val sentryService: SentryService,
+  private val travelTimeIssues: TravelTimeIssues,
 ) {
   companion object {
     const val TRAVEL_TIME_REASON_CODE = "TTX"
     const val TRAVEL_TIME_MINUTES = 60
+    private const val TRAVEL_TIME_EXCEEDS_REQUIREMENT_CODE = "TRAVEL_TIME_EXCEEDS_REMAINING_REQUIREMENT_TIME"
 
     private val log = LoggerFactory.getLogger(AutomatedTravelTimeService::class.java)
   }
@@ -48,6 +52,7 @@ class AutomatedTravelTimeService(
     project = event.project,
     outcome = event.contactOutcome,
     username = event.trigger.triggeredBy,
+    triggerType = event.trigger.triggerType,
   )
 
   @EventListener
@@ -57,6 +62,7 @@ class AutomatedTravelTimeService(
     project = event.project,
     outcome = event.contactOutcome,
     username = event.trigger.triggeredBy,
+    triggerType = event.trigger.triggerType,
   )
 
   private fun processAppointmentAttendance(
@@ -64,6 +70,7 @@ class AutomatedTravelTimeService(
     project: ProjectDto,
     outcome: ContactOutcomeEntity?,
     username: String,
+    triggerType: AppointmentEventTriggerType,
   ) {
     if (project.providerCode !in providerCodes) return
     if (!project.supportsTravelTime()) return
@@ -72,7 +79,7 @@ class AutomatedTravelTimeService(
 
     if (outcome?.attended == true) {
       if (existingCreateEvent == null) {
-        createTravelTimeAdjustment(appointment, username)
+        createTravelTimeAdjustment(appointment, username, triggerType)
       }
       return
     }
@@ -91,12 +98,13 @@ class AutomatedTravelTimeService(
   private fun createTravelTimeAdjustment(
     appointment: AppointmentEntity,
     username: String,
+    triggerType: AppointmentEventTriggerType,
   ) {
     try {
       val travelTimeReason = adjustmentReasonEntityRepository.findByDeliusCode(TRAVEL_TIME_REASON_CODE)
         ?: error("Could not find adjustment reason with code '$TRAVEL_TIME_REASON_CODE'")
 
-      adjustmentService.createAdjustment(
+      val result = adjustmentService.createAdjustment(
         upwDetailsId = UnpaidWorkDetailsIdDto(appointment.crn, appointment.deliusEventNumber),
         createAdjustment = CreateAdjustmentDto(
           taskId = null,
@@ -108,7 +116,17 @@ class AutomatedTravelTimeService(
         ),
         username = username,
         adjustmentEventTriggerType = AdjustmentEventTriggerType.AUTOMATED_TRAVEL_TIME,
-      ).orThrow()
+        enforceRemainingRequirement = triggerType in setOf(AppointmentEventTriggerType.USER, AppointmentEventTriggerType.SUPERVISOR_USER),
+        // Supervisors are not shown an error, the adjustment is just not created
+        skipIfExceedsRemainingRequirement = triggerType == AppointmentEventTriggerType.SUPERVISOR_USER,
+      )
+
+      // The appointment update is kept, the admin user is just told the travel time was not applied
+      if (result is Validated.Failed && travelTimeIssues.collecting && result.result.errors.all { it.code == TRAVEL_TIME_EXCEEDS_REQUIREMENT_CODE }) {
+        travelTimeIssues.add(result.result.errors)
+        return
+      }
+      result.orThrow()
     } catch (exception: Exception) {
       val message = "Failed to create automated travel time adjustment for Delius appointment ${appointment.deliusId}"
       log.error(message, exception)
