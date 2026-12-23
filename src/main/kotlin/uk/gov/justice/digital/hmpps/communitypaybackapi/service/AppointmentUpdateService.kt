@@ -39,40 +39,46 @@ class AppointmentUpdateService(
     update: UpdateAppointmentDto,
     trigger: AppointmentEventTrigger,
   ): Validated<Unit> {
-    var sideEffectErrors = emptyList<ValidationResultItem>()
-
-    val validated = getValidatedUpdate(existingAppointment, update).map { appointmentToUpdate ->
-      val existingAppointment = existingAppointment.withPickUpClearedIfTeamChanged(appointmentToUpdate!!)
-      val appointmentEntity = appointmentRetrievalService.getOrCreateAppointmentEntity(existingAppointment, appointmentToUpdate!!.ctx.offenderName)
-
-      val updateEventDetails = AppointmentUpdatedEvent(
-        updateDto = appointmentToUpdate.dto,
-        project = appointmentToUpdate.ctx.project!!,
-        pickUpLocation = appointmentToUpdate.ctx.pickUpLocation.value,
-        contactOutcome = appointmentToUpdate.ctx.contactOutcome.value,
-        minutesToCredit = appointmentToUpdate.ctx.timeToCredit,
-        appointmentEntity = appointmentEntity,
-        existingAppointment = existingAppointment,
-        trigger = trigger,
-      )
-
-      if (appointmentEventService.hasUpdateAlreadyBeenSent(updateEventDetails)) {
-        log.debug("Not applying update for appointment ${appointmentToUpdate.dto.deliusId} because the most recent update is logically identical")
-        return@map
-      }
-
-      updateDelius(existingAppointment, appointmentToUpdate)
-
-      springEventPublisher.publishEvent(updateEventDetails)
-      sideEffectErrors = updateEventDetails.sideEffectErrors
-    }
+    val sideEffectErrors = mutableListOf<ValidationResultItem>()
+    val validated = applyUpdate(existingAppointment, update, trigger, sideEffectErrors)
 
     // Not thrown, so the appointment update is committed while the caller still receives the errors
     return if (sideEffectErrors.isEmpty()) {
       validated
     } else {
-      Validated.Failed(ValidationResult(errors = validated.result.errors + sideEffectErrors, warnings = validated.result.warnings))
+      Validated.Failed(ValidationResult(validated.result.errors + sideEffectErrors, validated.result.warnings))
     }
+  }
+
+  private fun applyUpdate(
+    existingAppointment: AppointmentDto,
+    update: UpdateAppointmentDto,
+    trigger: AppointmentEventTrigger,
+    sideEffectErrors: MutableList<ValidationResultItem>,
+  ): Validated<Unit> = getValidatedUpdate(existingAppointment, update).map { appointmentToUpdate ->
+    val existingAppointment = existingAppointment.withPickUpClearedIfTeamChanged(appointmentToUpdate!!)
+    val appointmentEntity = appointmentRetrievalService.getOrCreateAppointmentEntity(existingAppointment, appointmentToUpdate!!.ctx.offenderName)
+
+    val updateEventDetails = AppointmentUpdatedEvent(
+      updateDto = appointmentToUpdate.dto,
+      project = appointmentToUpdate.ctx.project!!,
+      pickUpLocation = appointmentToUpdate.ctx.pickUpLocation.value,
+      contactOutcome = appointmentToUpdate.ctx.contactOutcome.value,
+      minutesToCredit = appointmentToUpdate.ctx.timeToCredit,
+      appointmentEntity = appointmentEntity,
+      existingAppointment = existingAppointment,
+      trigger = trigger,
+    )
+
+    if (appointmentEventService.hasUpdateAlreadyBeenSent(updateEventDetails)) {
+      log.debug("Not applying update for appointment ${appointmentToUpdate.dto.deliusId} because the most recent update is logically identical")
+      return@map
+    }
+
+    updateDelius(existingAppointment, appointmentToUpdate)
+
+    springEventPublisher.publishEvent(updateEventDetails)
+    sideEffectErrors += updateEventDetails.sideEffectErrors
   }
 
   private fun AppointmentDto.withPickUpClearedIfTeamChanged(appointmentToUpdate: AppointmentToUpdate): AppointmentDto {
