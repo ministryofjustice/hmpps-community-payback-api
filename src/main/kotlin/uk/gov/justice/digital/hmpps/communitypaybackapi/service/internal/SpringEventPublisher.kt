@@ -2,6 +2,7 @@ package uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal
 
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResultItem
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CourseCompletionResolutionTypeDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentDto
@@ -85,6 +86,9 @@ sealed interface CommunityPaybackSpringEvent {
     val existingAppointment: AppointmentDto,
     val trigger: AppointmentEventTrigger,
   ) : CommunityPaybackSpringEvent {
+    /** Errors from side effects of the update. The update itself is still applied, but the caller should be told. */
+    val sideEffectErrors = mutableListOf<ValidationResultItem>()
+
     companion object
   }
 

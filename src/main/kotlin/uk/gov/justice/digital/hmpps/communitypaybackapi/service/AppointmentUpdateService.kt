@@ -6,6 +6,8 @@ import org.springframework.stereotype.Service
 import org.springframework.web.reactive.function.client.WebClientResponseException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.CommunityPaybackAndDeliusClient
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Validated
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResult
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResultItem
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.map
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.validate
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
@@ -36,29 +38,41 @@ class AppointmentUpdateService(
     existingAppointment: AppointmentDto,
     update: UpdateAppointmentDto,
     trigger: AppointmentEventTrigger,
-  ): Validated<Unit> = getValidatedUpdate(existingAppointment, update).map { appointmentToUpdate ->
-    val existingAppointment = existingAppointment.withPickUpClearedIfTeamChanged(appointmentToUpdate!!)
-    val appointmentEntity = appointmentRetrievalService.getOrCreateAppointmentEntity(existingAppointment, appointmentToUpdate!!.ctx.offenderName)
+  ): Validated<Unit> {
+    var sideEffectErrors = emptyList<ValidationResultItem>()
 
-    val updateEventDetails = AppointmentUpdatedEvent(
-      updateDto = appointmentToUpdate.dto,
-      project = appointmentToUpdate.ctx.project!!,
-      pickUpLocation = appointmentToUpdate.ctx.pickUpLocation.value,
-      contactOutcome = appointmentToUpdate.ctx.contactOutcome.value,
-      minutesToCredit = appointmentToUpdate.ctx.timeToCredit,
-      appointmentEntity = appointmentEntity,
-      existingAppointment = existingAppointment,
-      trigger = trigger,
-    )
+    val validated = getValidatedUpdate(existingAppointment, update).map { appointmentToUpdate ->
+      val existingAppointment = existingAppointment.withPickUpClearedIfTeamChanged(appointmentToUpdate!!)
+      val appointmentEntity = appointmentRetrievalService.getOrCreateAppointmentEntity(existingAppointment, appointmentToUpdate!!.ctx.offenderName)
 
-    if (appointmentEventService.hasUpdateAlreadyBeenSent(updateEventDetails)) {
-      log.debug("Not applying update for appointment ${appointmentToUpdate.dto.deliusId} because the most recent update is logically identical")
-      return@map
+      val updateEventDetails = AppointmentUpdatedEvent(
+        updateDto = appointmentToUpdate.dto,
+        project = appointmentToUpdate.ctx.project!!,
+        pickUpLocation = appointmentToUpdate.ctx.pickUpLocation.value,
+        contactOutcome = appointmentToUpdate.ctx.contactOutcome.value,
+        minutesToCredit = appointmentToUpdate.ctx.timeToCredit,
+        appointmentEntity = appointmentEntity,
+        existingAppointment = existingAppointment,
+        trigger = trigger,
+      )
+
+      if (appointmentEventService.hasUpdateAlreadyBeenSent(updateEventDetails)) {
+        log.debug("Not applying update for appointment ${appointmentToUpdate.dto.deliusId} because the most recent update is logically identical")
+        return@map
+      }
+
+      updateDelius(existingAppointment, appointmentToUpdate)
+
+      springEventPublisher.publishEvent(updateEventDetails)
+      sideEffectErrors = updateEventDetails.sideEffectErrors
     }
 
-    updateDelius(existingAppointment, appointmentToUpdate)
-
-    springEventPublisher.publishEvent(updateEventDetails)
+    // Not thrown, so the appointment update is committed while the caller still receives the errors
+    return if (sideEffectErrors.isEmpty()) {
+      validated
+    } else {
+      Validated.Failed(ValidationResult(errors = validated.result.errors + sideEffectErrors, warnings = validated.result.warnings))
+    }
   }
 
   private fun AppointmentDto.withPickUpClearedIfTeamChanged(appointmentToUpdate: AppointmentToUpdate): AppointmentDto {

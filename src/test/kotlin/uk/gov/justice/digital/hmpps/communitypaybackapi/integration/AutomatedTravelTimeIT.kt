@@ -32,6 +32,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentReasonE
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntityRepository
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity.Companion.CODE_ATTENDED_COMPLIED
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.client.valid
@@ -68,6 +69,9 @@ class AutomatedTravelTimeIT : IntegrationTestBase() {
 
   @Autowired
   lateinit var appointmentEntityRepository: AppointmentEntityRepository
+
+  @Autowired
+  lateinit var appointmentEventEntityRepository: AppointmentEventEntityRepository
 
   @Autowired
   lateinit var contactOutcomeEntityRepository: ContactOutcomeEntityRepository
@@ -312,7 +316,7 @@ class AutomatedTravelTimeIT : IntegrationTestBase() {
     }
 
     @Test
-    fun `admin update is rejected when travel time exceeds the remaining requirement time`() {
+    fun `admin update is applied but returns an error when travel time exceeds the remaining requirement time`() {
       // the 30 minutes credited by the appointment fits, but the 60 minute travel time adjustment doesn't
       setupAppointment(requiredMinutes = 45)
 
@@ -322,8 +326,10 @@ class AutomatedTravelTimeIT : IntegrationTestBase() {
         expectedStatus = { it.isBadRequest },
       )
 
+      CommunityPaybackAndDeliusMockServer.verifyPutAppointmentRequest(projectCode, DELIUS_APPOINTMENT_ID)
       CommunityPaybackAndDeliusMockServer.verifyPostAdjustment(username = USERNAME, count = 0)
       assertThat(adjustmentEventEntityRepository.findAll()).isEmpty()
+      assertThat(appointmentEventEntityRepository.findAll()).isNotEmpty()
     }
 
     @Test
