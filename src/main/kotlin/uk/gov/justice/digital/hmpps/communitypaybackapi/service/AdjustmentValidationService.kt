@@ -24,6 +24,7 @@ class AdjustmentValidationService(
     val appointment: AppointmentEntity?,
     val unpaidWorkDetails: UnpaidWorkDetailsDto?,
     val remainingMinutesAllowance: Duration?,
+    val automatedTravelTime: Boolean = false,
   ) : ValidationContext<CreateAdjustmentDto>
 
   override fun configureContext(
@@ -114,12 +115,27 @@ class AdjustmentValidationService(
 
     rule {
       assume { _, ctx -> ctx.remainingMinutesAllowance != null }
+      assume { _, ctx -> !ctx.automatedTravelTime }
       expect { value, ctx -> Duration.ofMinutes(value.minutes.toLong()) <= ctx.remainingMinutesAllowance }
       otherwise {
         this isWarning "EXCEEDS_REMAINING_REQUIREMENT_TIME"
         field = "$.minutes"
         data {
           "requestedMinutes" to { value -> value.minutes }
+          "remainingMinutes" to { _, ctx -> ctx.remainingMinutesAllowance!!.toMinutes() }
+        }
+      }
+    }
+
+    rule {
+      assume { _, ctx -> ctx.remainingMinutesAllowance != null }
+      assume { _, ctx -> ctx.automatedTravelTime }
+      expect { value, ctx -> Duration.ofMinutes(value.minutes.toLong()) <= ctx.remainingMinutesAllowance }
+      otherwise {
+        this isError "TRAVEL_TIME_EXCEEDS_REMAINING_REQUIREMENT_TIME"
+        field = """$..["startTime", "endTime", "penaltyMinutes"]"""
+        data {
+          "travelTimeMinutes" to { value -> value.minutes }
           "remainingMinutes" to { _, ctx -> ctx.remainingMinutesAllowance!!.toMinutes() }
         }
       }

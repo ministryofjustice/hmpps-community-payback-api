@@ -312,17 +312,32 @@ class AutomatedTravelTimeIT : IntegrationTestBase() {
     }
 
     @Test
-    fun `travel time exceeding the remaining requirement time is still applied`() {
+    fun `admin update is rejected when travel time exceeds the remaining requirement time`() {
       // the 30 minutes credited by the appointment fits, but the 60 minute travel time adjustment doesn't
       setupAppointment(requiredMinutes = 45)
 
       updateAppointment(
         outcomeCode = CODE_ATTENDED_COMPLIED,
         endTime = LocalTime.of(0, 30),
+        expectedStatus = { it.isBadRequest },
       )
 
-      CommunityPaybackAndDeliusMockServer.verifyPostAdjustment(username = USERNAME, count = 1)
-      assertThat(automatedCreateEvents(appointmentEntity())).hasSize(1)
+      CommunityPaybackAndDeliusMockServer.verifyPostAdjustment(username = USERNAME, count = 0)
+      assertThat(adjustmentEventEntityRepository.findAll()).isEmpty()
+    }
+
+    @Test
+    fun `supervisor update succeeds without creating travel time when it exceeds the remaining requirement time`() {
+      setupAppointment(requiredMinutes = 45)
+
+      updateAppointment(
+        outcomeCode = CODE_ATTENDED_COMPLIED,
+        endTime = LocalTime.of(0, 30),
+        supervisor = true,
+      )
+
+      CommunityPaybackAndDeliusMockServer.verifyPostAdjustment(username = USERNAME, count = 0)
+      assertThat(automatedCreateEvents(appointmentEntity())).isEmpty()
     }
 
     @Test
@@ -385,10 +400,15 @@ class AutomatedTravelTimeIT : IntegrationTestBase() {
       notes: String = "notes",
       endTime: LocalTime = LocalTime.of(1, 0),
       expectedStatus: (StatusAssertions) -> WebTestClient.ResponseSpec = { it.isOk },
+      supervisor: Boolean = false,
     ) {
-      webTestClient.put()
-        .uri("/admin/projects/$projectCode/appointments/$DELIUS_APPOINTMENT_ID")
-        .addAdminUiAuthHeader(USERNAME)
+      val request = webTestClient.put()
+      val spec = if (supervisor) {
+        request.uri("/supervisor/projects/$projectCode/appointments/$DELIUS_APPOINTMENT_ID").addSupervisorUiAuthHeader(USERNAME)
+      } else {
+        request.uri("/admin/projects/$projectCode/appointments/$DELIUS_APPOINTMENT_ID").addAdminUiAuthHeader(USERNAME)
+      }
+      spec
         .bodyValue(
           UpdateAppointmentDto.valid(ctx).copy(
             deliusId = DELIUS_APPOINTMENT_ID,

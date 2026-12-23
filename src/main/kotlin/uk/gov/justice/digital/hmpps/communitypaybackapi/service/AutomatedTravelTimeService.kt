@@ -17,6 +17,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentEventEn
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentEventTriggerType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentReasonEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntity
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventTriggerType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ProjectTypeGroup
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.CommunityPaybackSpringEvent.AppointmentCreatedEvent
@@ -48,6 +49,7 @@ class AutomatedTravelTimeService(
     project = event.project,
     outcome = event.contactOutcome,
     username = event.trigger.triggeredBy,
+    triggerType = event.trigger.triggerType,
   )
 
   @EventListener
@@ -57,6 +59,7 @@ class AutomatedTravelTimeService(
     project = event.project,
     outcome = event.contactOutcome,
     username = event.trigger.triggeredBy,
+    triggerType = event.trigger.triggerType,
   )
 
   private fun processAppointmentAttendance(
@@ -64,6 +67,7 @@ class AutomatedTravelTimeService(
     project: ProjectDto,
     outcome: ContactOutcomeEntity?,
     username: String,
+    triggerType: AppointmentEventTriggerType,
   ) {
     if (project.providerCode !in providerCodes) return
     if (!project.supportsTravelTime()) return
@@ -72,7 +76,7 @@ class AutomatedTravelTimeService(
 
     if (outcome?.attended == true) {
       if (existingCreateEvent == null) {
-        createTravelTimeAdjustment(appointment, username)
+        createTravelTimeAdjustment(appointment, username, triggerType)
       }
       return
     }
@@ -91,6 +95,7 @@ class AutomatedTravelTimeService(
   private fun createTravelTimeAdjustment(
     appointment: AppointmentEntity,
     username: String,
+    triggerType: AppointmentEventTriggerType,
   ) {
     try {
       val travelTimeReason = adjustmentReasonEntityRepository.findByDeliusCode(TRAVEL_TIME_REASON_CODE)
@@ -108,6 +113,9 @@ class AutomatedTravelTimeService(
         ),
         username = username,
         adjustmentEventTriggerType = AdjustmentEventTriggerType.AUTOMATED_TRAVEL_TIME,
+        enforceRemainingRequirement = triggerType in setOf(AppointmentEventTriggerType.USER, AppointmentEventTriggerType.SUPERVISOR_USER),
+        // Supervisors are not shown an error, the adjustment is just not created
+        skipIfExceedsRemainingRequirement = triggerType == AppointmentEventTriggerType.SUPERVISOR_USER,
       ).orThrow()
     } catch (exception: Exception) {
       val message = "Failed to create automated travel time adjustment for Delius appointment ${appointment.deliusId}"
