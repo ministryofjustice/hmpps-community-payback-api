@@ -2,17 +2,20 @@ package uk.gov.justice.digital.hmpps.communitypaybackapi.unit.service
 
 import io.mockk.every
 import io.mockk.impl.annotations.InjectMockKs
+import io.mockk.impl.annotations.MockK
 import io.mockk.impl.annotations.RelaxedMockK
 import io.mockk.junit5.MockKExtension
 import io.mockk.slot
 import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.CommunityPaybackAndDeliusClient
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDUpdateAppointment
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.FindResult
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResult
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.OffenderNameDto
@@ -22,6 +25,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.ConflictException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.InternalServerErrorException
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentEventService
@@ -32,10 +36,12 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentValid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.OffenderService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ProjectService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.UnpaidWorkDetailsWithName
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.UpdateAppointmentValidationContextBuilder
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.UpdateAppointmentValidationService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.SpringEventPublisher
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.ToAppointmentEntity.toAppointmentEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.unit.util.WebClientResponseExceptionFactory
+import java.time.Duration
 
 @ExtendWith(MockKExtension::class)
 class AppointmentUpdateServiceTest {
@@ -61,6 +67,9 @@ class AppointmentUpdateServiceTest {
   @RelaxedMockK
   lateinit var springEventPublisher: SpringEventPublisher
 
+  @MockK
+  lateinit var validationContextBuilder: UpdateAppointmentValidationContextBuilder
+
   @InjectMockKs
   lateinit var service: AppointmentUpdateService
 
@@ -68,6 +77,18 @@ class AppointmentUpdateServiceTest {
     const val PROJECT_CODE = "PROJ123"
     const val DELIUS_APPOINTMENT_ID = 101L
     val TRIGGER = AppointmentEventTrigger.valid()
+    val CTX = AppointmentValidationService.AppointmentValidationContext.Update(
+      project = ProjectDto.valid().copy(projectCode = PROJECT_CODE),
+      contactOutcome = FindResult.Found(ContactOutcomeEntity.valid()),
+      unpaidWorkDetails = UnpaidWorkDetailsDto.valid(),
+      timeToCredit = Duration.ofMinutes(60),
+      existingAppointment = AppointmentDto.valid().copy(id = DELIUS_APPOINTMENT_ID),
+    )
+  }
+
+  @BeforeEach
+  fun setup() {
+    every { validationContextBuilder.createContext(any(), any(), any()) } returns CTX
   }
 
   @Nested
@@ -83,10 +104,18 @@ class AppointmentUpdateServiceTest {
       )
 
       private fun updateAndCaptureDeliusRequest(newProject: ProjectDto, existingProject: ProjectDto?): NDUpdateAppointment {
+        every { validationContextBuilder.createContext(any(), any(), any()) } answers {
+          val existingAppointment = args[1] as AppointmentDto
+          val unpaidWorkDetails = args[2] as UnpaidWorkDetailsDto?
+          CTX.copy(
+            project = newProject,
+            unpaidWorkDetails = unpaidWorkDetails,
+            existingAppointment = existingAppointment,
+          )
+        }
+
         every { projectService.getProject(PROJECT_CODE) } returns existingProject
         every { updateAppointmentValidationService.validate(any(), any()) } answers {
-          val ctx = it.invocation.args[1] as AppointmentValidationService.AppointmentValidationContext.Update
-          ctx.project = newProject
           ValidationResult.success()
         }
         every { appointmentEventService.hasUpdateAlreadyBeenSent(any()) } returns false
@@ -135,11 +164,7 @@ class AppointmentUpdateServiceTest {
       val appointmentEntity = existingAppointment.toAppointmentEntity(name.forename, name.surname, null)
       every { offenderService.getUnpaidWorkDetailsWithName(any()) } returns UnpaidWorkDetailsWithName(UnpaidWorkDetailsDto.valid(), name)
       every { appointmentRetrievalService.getOrCreateAppointmentEntity(any(), name) } returns appointmentEntity
-      every { updateAppointmentValidationService.validate(any(), any()) } answers {
-        val ctx = it.invocation.args[1] as AppointmentValidationService.AppointmentValidationContext.Update
-        ctx.project = ProjectDto.valid()
-        ValidationResult.success()
-      }
+      every { updateAppointmentValidationService.validate(any(), any()) } returns ValidationResult.success()
 
       service.updateAppointment(
         existingAppointment = existingAppointment,
@@ -160,11 +185,7 @@ class AppointmentUpdateServiceTest {
 
     @Test
     fun `if there's an existing entry for the delius appointment id and it's logically identical, do not send an update`() {
-      every { updateAppointmentValidationService.validate(any(), any()) } answers {
-        val ctx = it.invocation.args[1] as AppointmentValidationService.AppointmentValidationContext.Update
-        ctx.project = ProjectDto.valid()
-        ValidationResult.success()
-      }
+      every { updateAppointmentValidationService.validate(any(), any()) } returns ValidationResult.success()
       every { appointmentEventService.hasUpdateAlreadyBeenSent(any()) } returns true
 
       service.updateAppointment(
@@ -181,11 +202,7 @@ class AppointmentUpdateServiceTest {
 
     @Test
     fun `if appointment has newer version on update, throw conflict exception`() {
-      every { updateAppointmentValidationService.validate(any(), any()) } answers {
-        val ctx = it.invocation.args[1] as AppointmentValidationService.AppointmentValidationContext.Update
-        ctx.project = ProjectDto.valid()
-        ValidationResult.success()
-      }
+      every { updateAppointmentValidationService.validate(any(), any()) } returns ValidationResult.success()
 
       every { appointmentEventService.hasUpdateAlreadyBeenSent(any()) } returns false
 
@@ -204,11 +221,7 @@ class AppointmentUpdateServiceTest {
 
     @Test
     fun `if bad request returned throw internal server error`() {
-      every { updateAppointmentValidationService.validate(any(), any()) } answers {
-        val ctx = it.invocation.args[1] as AppointmentValidationService.AppointmentValidationContext.Update
-        ctx.project = ProjectDto.valid()
-        ValidationResult.success()
-      }
+      every { updateAppointmentValidationService.validate(any(), any()) } returns ValidationResult.success()
       every { appointmentEventService.hasUpdateAlreadyBeenSent(any()) } returns false
 
       every {

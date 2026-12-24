@@ -2,6 +2,7 @@ package uk.gov.justice.digital.hmpps.communitypaybackapi.unit.service
 
 import io.mockk.every
 import io.mockk.impl.annotations.InjectMockKs
+import io.mockk.impl.annotations.MockK
 import io.mockk.impl.annotations.RelaxedMockK
 import io.mockk.junit5.MockKExtension
 import io.mockk.verify
@@ -13,14 +14,18 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.springframework.web.reactive.function.client.WebClientResponseException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.CommunityPaybackAndDeliusClient
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDCreatedAppointment
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.FindResult
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Validated
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResult
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreatedAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.OffenderNameDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.PickUpLocationDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.ProjectDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntityRepository
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ProjectTypeEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.valid
@@ -28,6 +33,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentCreat
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentEventTrigger
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentIdGenerator
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentValidationService
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.CreateAppointmentValidationContextBuilder
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.CreateAppointmentValidationService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.OffenderService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ProjectService
@@ -35,6 +41,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.Communi
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.SpringEventPublisher
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.ToAppointmentEntity.toAppointmentEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.unit.util.WebClientResponseExceptionFactory
+import java.time.Duration
 import java.util.UUID
 
 @ExtendWith(MockKExtension::class)
@@ -59,6 +66,9 @@ class AppointmentCreationServiceTest {
 
   @RelaxedMockK
   lateinit var appointmentIdGenerator: AppointmentIdGenerator
+
+  @MockK
+  lateinit var validationContextBuilder: CreateAppointmentValidationContextBuilder
 
   @InjectMockKs
   private lateinit var service: AppointmentCreationService
@@ -115,16 +125,15 @@ class AppointmentCreationServiceTest {
       val createAppointment1Dto = CreateAppointmentDto.valid().copy(crn = CRN, deliusEventNumber = DELIUS_EVENT_NUMBER, projectCode = PROJECT_CODE)
       val createAppointment2Dto = CreateAppointmentDto.valid().copy(crn = CRN, deliusEventNumber = DELIUS_EVENT_NUMBER, projectCode = PROJECT_CODE)
 
-      every { createAppointmentValidationService.validate(createAppointment1Dto, any()) } answers {
-        val ctx = it.invocation.args[1] as AppointmentValidationService.AppointmentValidationContext.Create
-        ctx.project = PROJECT
-        ValidationResult.success()
-      }
-      every { createAppointmentValidationService.validate(createAppointment2Dto, any()) } answers {
-        val ctx = it.invocation.args[1] as AppointmentValidationService.AppointmentValidationContext.Create
-        ctx.project = PROJECT
-        ValidationResult.success()
-      }
+      every { validationContextBuilder.createContext(any()) } returns AppointmentValidationService.AppointmentValidationContext.Create(
+        project = PROJECT,
+        contactOutcome = FindResult.Found(ContactOutcomeEntity.valid()),
+        pickUpLocation = FindResult.Found(PickUpLocationDto.valid()),
+        unpaidWorkDetails = UnpaidWorkDetailsDto.valid(),
+        timeToCredit = Duration.ofMinutes(60),
+      )
+      every { createAppointmentValidationService.validate(createAppointment1Dto, any()) } returns ValidationResult.success()
+      every { createAppointmentValidationService.validate(createAppointment2Dto, any()) } returns ValidationResult.success()
 
       val projectType = ProjectTypeEntity.valid()
       every { projectService.getProjectTypeForCode(PROJECT_CODE) } returns projectType
