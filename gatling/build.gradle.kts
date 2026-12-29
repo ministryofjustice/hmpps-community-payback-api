@@ -2,7 +2,7 @@ plugins {
   kotlin("jvm")
   kotlin("plugin.allopen")
   id("org.jlleitschuh.gradle.ktlint")
-  id("io.gatling.gradle") version "3.16.1"
+  id("io.gatling.gradle") version "3.17.0"
 }
 
 gatling {
@@ -20,7 +20,7 @@ repositories {
 }
 
 dependencies {
-  gatlingImplementation("io.github.cdimascio:dotenv-java:3.2.0")
+  gatlingImplementation("io.github.cdimascio:dotenv-java:3.3.0")
   gatlingImplementation(project(":"))
   gatlingImplementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.23.1")
   gatlingImplementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.23.1")
