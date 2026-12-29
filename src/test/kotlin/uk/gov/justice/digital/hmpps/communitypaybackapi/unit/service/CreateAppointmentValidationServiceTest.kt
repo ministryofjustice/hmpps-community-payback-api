@@ -766,6 +766,9 @@ class CreateAppointmentValidationServiceTest {
         baselineCreate,
         baselineCtx.copy(
           project = eteProject,
+          unpaidWorkDetails = baselineUnpaidWorkDetails.copy(
+            remainingEteMinutes = 60,
+          ),
         ),
       )
 

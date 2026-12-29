@@ -924,6 +924,10 @@ class UpdateAppointmentValidationServiceTest {
       val result = service.validate(
         value = baselineUpdate,
         ctx = baselineCtx.copy(
+          project = eteProject,
+          unpaidWorkDetails = baselineUnpaidWorkDetails.copy(
+            remainingEteMinutes = 60,
+          ),
           existingAppointment = baselineExistingAppointment.copy(
             minutesCredited = null,
           ),
@@ -970,6 +974,11 @@ class UpdateAppointmentValidationServiceTest {
       val result = service.validate(
         value = baselineUpdate,
         ctx = baselineCtx.copy(
+          project = eteProject,
+          unpaidWorkDetails = baselineUnpaidWorkDetails.copy(
+            remainingEteMinutes = 20,
+          ),
+          timeToCredit = Duration.ofMinutes(120),
           existingAppointment = baselineExistingAppointment.copy(
             minutesCredited = 100,
           ),
