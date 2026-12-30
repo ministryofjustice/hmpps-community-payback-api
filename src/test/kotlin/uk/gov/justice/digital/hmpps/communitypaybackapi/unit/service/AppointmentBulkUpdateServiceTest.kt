@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Validated
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResult
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResultItem
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.DeliusAppointmentIdDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentDto
@@ -48,6 +49,22 @@ class AppointmentBulkUpdateServiceTest {
 
   @Nested
   inner class UpdateAppointmentOutcomes {
+
+    @Test
+    fun `travel time warning belongs only to the affected successful update`() {
+      val first = UpdateAppointmentDto.valid().copy(deliusId = 1L)
+      val second = UpdateAppointmentDto.valid().copy(deliusId = 2L)
+      val warning = ValidationResultItem("", "AUTOMATED_TRAVEL_TIME_FAILED", emptyMap())
+      every { appointmentRetrievalService.getAppointment(any()) } returns AppointmentDto.valid()
+      every { appointmentUpdateService.updateAppointment(any(), first, TRIGGER) } returns Validated.Passed(Unit, ValidationResult(emptyList(), listOf(warning)))
+      every { appointmentUpdateService.updateAppointment(any(), second, TRIGGER) } returns Validated.Passed(Unit, ValidationResult.success())
+
+      val results = service.updateAppointments(PROJECT_CODE, UpdateAppointmentsDto(listOf(first, second)), TRIGGER).results
+
+      assertThat(results.map { it.result }).containsOnly(UpdateAppointmentOutcomeResultType.SUCCESS)
+      assertThat(results.first().warningCodes).containsExactly(warning.code)
+      assertThat(results.last().warningCodes).isEmpty()
+    }
 
     @Test
     fun `validation failure returned as VALIDATION_ERROR`() {

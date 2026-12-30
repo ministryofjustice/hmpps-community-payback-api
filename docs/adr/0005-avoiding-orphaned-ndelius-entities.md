@@ -36,3 +36,12 @@ For example:
 
 * When creating an adjustment for a travel time task we can use the corresponding community payback appointment id for the external reference, or the travel time task id
 * When creating an appointment for a course completion we can use the corresponding course completion id for the external reference 
+
+## Addendum: automated travel time on appointment update (CPB-1415)
+
+Updating an appointment and applying its automated travel time adjustment are separate NDelius changes. A travel time failure must not undo the appointment update, which has already been sent to NDelius and cannot be rolled back by our transaction.
+
+* The appointment update is committed in its own transaction before travel time is applied
+* A travel time failure on update is caught and reported as a warning to the user (`TRAVEL_TIME_EXCEEDS_REMAINING_REQUIREMENT_TIME` or `AUTOMATED_TRAVEL_TIME_FAILED`) rather than thrown. Supervisors are not shown the warning; it is only logged and sent to Sentry
+* For unexpected failures, the compensating transaction is limited to adjustments created for the failed appointment, so other appointments in a bulk request are unaffected
+* Scheduling and ETE course completion resolutions never create automated travel time adjustments

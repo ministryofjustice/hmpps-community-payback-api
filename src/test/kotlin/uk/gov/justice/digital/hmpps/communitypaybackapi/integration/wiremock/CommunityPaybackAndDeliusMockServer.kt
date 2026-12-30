@@ -526,6 +526,16 @@ object CommunityPaybackAndDeliusMockServer {
     setupDeleteAdjustmentResponse(reference, status = 204)
   }
 
+  fun setupPostAdjustmentErrorResponse(
+    username: String,
+    status: Int = 500,
+  ) {
+    WireMock.stubFor(
+      post("/community-payback-and-delius/adjustments?username=$username")
+        .willReturn(aResponse().withStatus(status)),
+    )
+  }
+
   fun setupPostAdjustmentResponse(
     username: String,
     adjustmentId: Long = 1L,

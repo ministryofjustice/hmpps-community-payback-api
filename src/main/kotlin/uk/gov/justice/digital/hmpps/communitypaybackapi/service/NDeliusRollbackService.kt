@@ -39,8 +39,8 @@ class NDeliusRollbackService(
   }
 
   @SuppressWarnings("TooGenericExceptionCaught")
-  fun publishEventsForRollback() {
-    val events = getRequestScopedEvents().getAll()
+  fun publishEventsForRollback(include: (CommunityPaybackSpringEvent) -> Boolean = { true }) {
+    val events = getRequestScopedEvents().getAll().filter(include)
 
     if (events.size > 50) {
       log.error("Unexpectedly large number of events (${events.size}) requested for rollback. Will not rollback. Events are $events")

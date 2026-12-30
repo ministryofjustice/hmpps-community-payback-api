@@ -13,7 +13,9 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Validated
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidatedException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResult
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResultItem
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAdjustmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAdjustmentTypeDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentDto
@@ -31,6 +33,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentEventTy
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentReasonEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentReasonEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntity
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventTriggerType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.valid
@@ -80,7 +83,7 @@ class AutomatedTravelTimeServiceTest {
     every { adjustmentReasonEntityRepository.findByDeliusCode("TTX") } returns travelTimeReason
     every { adjustmentEventEntityRepository.findNondeletedCreateEvents(any(), any()) } returns emptyList()
     every { adjustmentService.deleteAdjustment(any(), any(), any()) } returns DeleteAdjustmentResult.Success
-    every { adjustmentService.createAdjustment(any(), any(), any(), any()) } returns Validated.Passed(null, ValidationResult.success())
+    every { adjustmentService.createAdjustment(any(), any(), any(), any(), any(), any(), any()) } returns Validated.Passed(null, ValidationResult.success())
   }
 
   private fun setupService(providerCodes: List<String>) {
@@ -112,19 +115,20 @@ class AutomatedTravelTimeServiceTest {
     createDto = CreateAppointmentDto.valid(),
     contactOutcome = outcome,
     project = project,
-    trigger = AppointmentEventTrigger.valid().copy(triggeredBy = USERNAME),
+    trigger = AppointmentEventTrigger.valid().copy(triggeredBy = USERNAME, triggerType = AppointmentEventTriggerType.USER),
   )
 
   private fun updatedEvent(
     outcome: ContactOutcomeEntity? = outcome(attended = true),
     project: ProjectDto = project(),
     date: LocalDate = appointmentDate,
+    triggerType: AppointmentEventTriggerType = AppointmentEventTriggerType.USER,
   ) = AppointmentUpdatedEvent.valid().copy(
     appointmentEntity = appointment,
     updateDto = UpdateAppointmentDto.valid().copy(date = date),
     contactOutcome = outcome,
     project = project,
-    trigger = AppointmentEventTrigger.valid().copy(triggeredBy = USERNAME),
+    trigger = AppointmentEventTrigger.valid().copy(triggeredBy = USERNAME, triggerType = triggerType),
   )
 
   private fun existingAutomatedAdjustment(): AdjustmentEventEntity {
@@ -154,6 +158,8 @@ class AutomatedTravelTimeServiceTest {
         ),
         username = USERNAME,
         adjustmentEventTriggerType = AdjustmentEventTriggerType.AUTOMATED_TRAVEL_TIME,
+        enforceRemainingRequirement = true,
+        skipIfExceedsRemainingRequirement = false,
       )
     }
   }
@@ -171,7 +177,7 @@ class AutomatedTravelTimeServiceTest {
 
   private fun verifyNoAdjustmentChanges() {
     verify(exactly = 0) { sentryService.captureException(any()) }
-    verify(exactly = 0) { adjustmentService.createAdjustment(any(), any(), any(), any()) }
+    verify(exactly = 0) { adjustmentService.createAdjustment(any(), any(), any(), any(), any(), any(), any()) }
     verify(exactly = 0) { adjustmentService.deleteAdjustment(any(), any(), any()) }
   }
 
@@ -277,7 +283,7 @@ class AutomatedTravelTimeServiceTest {
     @Test
     fun `validation failure creating the adjustment is reported to Sentry and propagated`() {
       val exception = BadRequestException("Credited minutes exceeds the remaining time")
-      every { adjustmentService.createAdjustment(any(), any(), any(), any()) } throws exception
+      every { adjustmentService.createAdjustment(any(), any(), any(), any(), any(), any(), any()) } throws exception
 
       assertThatThrownBy { service.onAppointmentCreated(createdEvent()) }.isSameAs(exception)
 
@@ -296,13 +302,38 @@ class AutomatedTravelTimeServiceTest {
     }
 
     @Test
-    fun `upstream failure creating the adjustment is reported to Sentry and propagated`() {
+    fun `travel time exceeding the requirement fails adjustment validation`() {
+      val error = ValidationResultItem("$.startTime", "TRAVEL_TIME_EXCEEDS_REMAINING_REQUIREMENT_TIME", emptyMap())
+      every { adjustmentService.createAdjustment(any(), any(), any(), any(), any(), any(), any()) } returns Validated.Failed(ValidationResult(listOf(error), emptyList()))
+
+      assertThatThrownBy { service.onAppointmentUpdated(updatedEvent()) }.isInstanceOf(ValidatedException::class.java)
+    }
+
+    @ParameterizedTest
+    @EnumSource(AppointmentEventTriggerType::class, names = ["SCHEDULING", "ETE_COURSE_COMPLETION_RESOLUTION"])
+    fun `scheduling and ETE triggers never create or delete an adjustment`(triggerType: AppointmentEventTriggerType) {
+      service.onAppointmentUpdated(updatedEvent(outcome = outcome(attended = true), triggerType = triggerType))
+      existingAutomatedAdjustment()
+      service.onAppointmentUpdated(updatedEvent(outcome = outcome(attended = false), triggerType = triggerType))
+
+      verifyNoAdjustmentChanges()
+    }
+
+    @Test
+    fun `supervisor updates skip the adjustment when it exceeds the requirement`() {
+      service.onAppointmentUpdated(updatedEvent(triggerType = AppointmentEventTriggerType.SUPERVISOR_USER))
+
+      verify(exactly = 1) {
+        adjustmentService.createAdjustment(any(), any(), any(), any(), any(), enforceRemainingRequirement = true, skipIfExceedsRemainingRequirement = true)
+      }
+    }
+
+    @Test
+    fun `upstream failure is propagated to the update service`() {
       val exception = WebClientResponseExceptionFactory.internalServerError()
-      every { adjustmentService.createAdjustment(any(), any(), any(), any()) } throws exception
+      every { adjustmentService.createAdjustment(any(), any(), any(), any(), any(), any(), any()) } throws exception
 
       assertThatThrownBy { service.onAppointmentUpdated(updatedEvent()) }.isSameAs(exception)
-
-      verifyCreationFailureReported(exception)
     }
 
     @Test
@@ -333,7 +364,7 @@ class AutomatedTravelTimeServiceTest {
       verify(exactly = 1) {
         adjustmentService.deleteAdjustment(createEvent.id, USERNAME, AdjustmentEventTriggerType.AUTOMATED_TRAVEL_TIME)
       }
-      verify(exactly = 0) { adjustmentService.createAdjustment(any(), any(), any(), any()) }
+      verify(exactly = 0) { adjustmentService.createAdjustment(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test

@@ -10,22 +10,35 @@ plugins {
   id("io.sentry.jvm.gradle") version "6.29.0"
 }
 
+val patchedSpringModules = setOf(
+  "spring-aop", "spring-aspects", "spring-beans", "spring-context", "spring-context-support", "spring-core", "spring-expression", "spring-jdbc", "spring-messaging", "spring-orm", "spring-oxm", "spring-tx", "spring-web", "spring-webflux", "spring-webmvc",
+)
+
 configurations {
   testImplementation {
     exclude(group = "org.junit.vintage")
   }
   all {
     exclude(group = "dev.detekt", module = "detekt-report-checkstyle")
+    // The Spring Boot BOM is enforced, so dependency constraints can't override it; force patched versions instead.
+    resolutionStrategy.eachDependency {
+      when {
+        requested.group == "org.springframework" && requested.name in patchedSpringModules ->
+          useVersion("7.1.1") // CVE-2026-59451, CVE-2026-59495, CVE-2026-59496, CVE-2026-123896
+        requested.group == "org.apache.tomcat.embed" ->
+          useVersion("11.0.30") // CVE-2026-95517 and other Tomcat CVEs fixed after 11.0.27
+      }
+    }
   }
 }
 
 dependencies {
   implementation("uk.gov.justice.service.hmpps:hmpps-kotlin-spring-boot-starter:3.1.0")
-  implementation("uk.gov.justice.service.hmpps:hmpps-sqs-spring-boot-starter:7.6.0")
+  implementation("uk.gov.justice.service.hmpps:hmpps-sqs-spring-boot-starter:7.7.0")
 
   implementation("org.springframework.boot:spring-boot-starter-webflux")
   implementation("org.springframework.boot:spring-boot-starter-webclient")
-  implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1")
+  implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.0")
   implementation("org.springframework.boot:spring-boot-starter-data-jpa")
   implementation("org.springframework.boot:spring-boot-starter-hateoas")
   implementation("org.springframework.boot:spring-boot-starter-cache")
@@ -44,18 +57,18 @@ dependencies {
 
   testImplementation("uk.gov.justice.service.hmpps:hmpps-kotlin-spring-boot-starter-test:3.1.0")
   testImplementation("org.springframework.boot:spring-boot-starter-webflux-test")
-  testImplementation("org.wiremock:wiremock-standalone:3.13.2")
+  testImplementation("org.wiremock:wiremock-standalone:3.13.3")
   testImplementation("io.swagger.parser.v3:swagger-parser:2.1.49") {
     exclude(group = "io.swagger.core.v3")
   }
   testImplementation("org.testcontainers:testcontainers-localstack:2.0.5")
   testImplementation("org.testcontainers:testcontainers-postgresql:2.0.5")
   testImplementation("com.redis:testcontainers-redis:3.0.1")
-  testImplementation("org.awaitility:awaitility-kotlin:4.4.0")
-  testImplementation("org.wiremock.integrations:wiremock-spring-boot:4.4.3")
+  testImplementation("org.awaitility:awaitility-kotlin:4.4.1")
+  testImplementation("org.wiremock.integrations:wiremock-spring-boot:4.4.5")
   testImplementation("io.mockk:mockk:1.14.13")
   testImplementation("com.lemonappdev:konsist:0.18.1")
-  testImplementation("uk.gov.justice.service.hmpps:hmpps-subject-access-request-test-support:2.12.0")
+  testImplementation("uk.gov.justice.service.hmpps:hmpps-subject-access-request-test-support:2.12.2")
   testImplementation("org.zalando:logbook-spring-boot-starter:4.2.0")
   testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
 
@@ -78,7 +91,7 @@ detekt {
 configurations.matching { it.name == "detekt" }.all {
   resolutionStrategy.eachDependency {
     if (requested.group == "org.jetbrains.kotlin") {
-      useVersion("2.5.0")
+      useVersion(dev.detekt.gradle.plugin.getSupportedKotlinVersion())
     }
   }
 }

@@ -1,6 +1,7 @@
 package uk.gov.justice.digital.hmpps.communitypaybackapi.unit.service
 
 import io.mockk.every
+import io.mockk.impl.annotations.MockK
 import io.mockk.impl.annotations.RelaxedMockK
 import io.mockk.junit5.MockKExtension
 import io.mockk.mockk
@@ -39,6 +40,8 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsIdD
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.BadRequestException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.ConflictException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventTriggerType
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionDraftResolutionEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.EteCourseCompletionEventEntityRepository
@@ -100,6 +103,9 @@ class EteServiceTest {
   @RelaxedMockK
   lateinit var projectService: ProjectService
 
+  @MockK
+  lateinit var contactOutcomeEntityRepository: ContactOutcomeEntityRepository
+
   private lateinit var eteService: EteService
 
   @BeforeEach
@@ -120,6 +126,7 @@ class EteServiceTest {
     offenderService = offenderService,
     projectService = projectService,
     courseCompletionAutoResolutionEnabled = false,
+    contactOutcomeEntityRepository = contactOutcomeEntityRepository,
   )
 
   @Nested
@@ -146,6 +153,7 @@ class EteServiceTest {
       every { eteCourseCompletionEventEntityRepository.findAllWithFilters(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns PageImpl(listOf(event))
       every { eteValidationService.validate(any(), any()) } returns ValidationResult.success()
       every { eteCourseCompletionEventResolutionRepository.save(capture(saved)) } answers { firstArg() }
+      every { contactOutcomeEntityRepository.findByCode(details.contactOutcomeCode) } returns ContactOutcomeEntity.valid().copy(attended = true)
       setUpRemainingTime(remainingRequirementMinutes = 18000, remainingEteMinutes = 5400, projectTypeGroup = ProjectTypeGroupDto.ETE)
     }
 
@@ -483,6 +491,7 @@ class EteServiceTest {
         offenderService = offenderService,
         projectService = projectService,
         courseCompletionAutoResolutionEnabled = true,
+        contactOutcomeEntityRepository = contactOutcomeEntityRepository,
       )
 
       eteService.recordCourseCompletionEvent(message)
@@ -510,6 +519,7 @@ class EteServiceTest {
         offenderService = offenderService,
         projectService = projectService,
         courseCompletionAutoResolutionEnabled = true,
+        contactOutcomeEntityRepository = contactOutcomeEntityRepository,
       )
 
       // Should not throw exception
@@ -546,6 +556,7 @@ class EteServiceTest {
         offenderService = offenderService,
         projectService = projectService,
         courseCompletionAutoResolutionEnabled = false,
+        contactOutcomeEntityRepository = contactOutcomeEntityRepository,
       )
 
       every {
@@ -968,6 +979,7 @@ class EteServiceTest {
         offenderService = offenderService,
         projectService = projectService,
         courseCompletionAutoResolutionEnabled = false,
+        contactOutcomeEntityRepository = contactOutcomeEntityRepository,
         lockTimeout = Duration.ofMillis(1500),
       )
 
@@ -991,6 +1003,7 @@ class EteServiceTest {
           offenderService = offenderService,
           projectService = projectService,
           courseCompletionAutoResolutionEnabled = false,
+          contactOutcomeEntityRepository = contactOutcomeEntityRepository,
           lockTimeout = Duration.ZERO,
         )
       }
