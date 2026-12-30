@@ -106,7 +106,7 @@ class AppointmentUpdateService(
 
     if (appointmentEventService.hasUpdateAlreadyBeenSent(updateEventDetails)) {
       log.debug("Not applying update for appointment ${appointmentToUpdate.dto.deliusId} because the most recent update is logically identical")
-      return@map null
+      return@map updateEventDetails
     }
 
     updateDelius(existingAppointment, appointmentToUpdate)
