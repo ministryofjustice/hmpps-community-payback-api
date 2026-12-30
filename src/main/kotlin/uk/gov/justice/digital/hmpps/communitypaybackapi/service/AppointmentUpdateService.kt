@@ -46,9 +46,11 @@ class AppointmentUpdateService(
     trigger: AppointmentEventTrigger,
   ): Validated<Unit> {
     // Commit UI updates before starting travel time so an adjustment rollback cannot undo attendance.
-    val saved = transactionTemplate.execute {
-      saveAppointment(existingAppointment, update, trigger)
-    }
+    val saved = requireNotNull(
+      transactionTemplate.execute {
+        saveAppointment(existingAppointment, update, trigger)
+      },
+    )
     if (saved is Validated.Failed) return Validated.Failed(saved.result)
     val event = saved.value ?: return Validated.Passed(Unit, saved.result)
     val warning = updateTravelTime(event)
