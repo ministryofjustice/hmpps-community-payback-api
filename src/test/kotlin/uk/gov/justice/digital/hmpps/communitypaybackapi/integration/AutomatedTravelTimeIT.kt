@@ -391,6 +391,45 @@ class AutomatedTravelTimeIT : IntegrationTestBase() {
     }
 
     @Test
+    fun `bulk update keeps the first adjustment and both updates when only the second adjustment fails after posting`() {
+      val secondAppointmentId = DELIUS_APPOINTMENT_ID + 1
+      setupAppointment()
+      setupAppointment(appointmentId = secondAppointmentId)
+      CommunityPaybackAndDeliusMockServer.setupPutAppointmentResponse(projectCode = projectCode, appointmentId = secondAppointmentId)
+      val firstReference = expectedAutomatedAdjustmentId(0)
+      val secondReference = expectedAutomatedAdjustmentId(0, secondAppointmentId)
+      // posting succeeds but reading the new adjustment back fails
+      CommunityPaybackAndDeliusMockServer.setupGetAdjustment404Response(reference = secondReference)
+
+      val result = webTestClient.put()
+        .uri("/admin/projects/$projectCode/appointments/bulk")
+        .addAdminUiAuthHeader(USERNAME)
+        .bodyValue(
+          UpdateAppointmentsDto(
+            updates = listOf(
+              updateDto(CODE_ATTENDED_COMPLIED),
+              updateDto(CODE_ATTENDED_COMPLIED, appointmentId = secondAppointmentId),
+            ),
+          ),
+        )
+        .exchange()
+        .expectStatus()
+        .isOk
+        .bodyAsObject<UpdateAppointmentsOutcomesResultDto>()
+
+      assertThat(result.results.map { it.result }).containsOnly(UpdateAppointmentOutcomeResultType.SUCCESS)
+      assertThat(result.results[0].warningCodes).isEmpty()
+      assertThat(result.results[1].warningCodes).containsExactly("AUTOMATED_TRAVEL_TIME_FAILED")
+
+      // each reference is cleaned up before posting; only the second is compensated afterwards
+      CommunityPaybackAndDeliusMockServer.verifyDeleteAdjustment(reference = firstReference, count = 1)
+      CommunityPaybackAndDeliusMockServer.verifyDeleteAdjustment(reference = secondReference, count = 2)
+      assertThat(appointmentEventEntityRepository.findAll()).hasSize(2)
+      assertThat(adjustmentEntityRepository.findAll().map { it.id }).containsExactly(firstReference)
+      assertThat(adjustmentEventEntityRepository.findAll().map { it.id }).containsExactly(firstReference)
+    }
+
+    @Test
     fun `supervisor update succeeds without creating travel time when it exceeds the remaining requirement time`() {
       setupAppointment(requiredMinutes = 45)
 
@@ -430,13 +469,14 @@ class AutomatedTravelTimeIT : IntegrationTestBase() {
     }
 
     private fun setupAppointment(
+      appointmentId: Long = DELIUS_APPOINTMENT_ID,
       providerCode: String = LONDON,
       projectTypeCode: String = GROUP_PROJECT_TYPE,
       requiredMinutes: Long = 6000,
     ) {
       CommunityPaybackAndDeliusMockServer.Aggregates.setupGetDataMocksForUpdateAppointment(
         existingAppointment = NDAppointment.validNoOutcome(ctx).copy(
-          id = DELIUS_APPOINTMENT_ID,
+          id = appointmentId,
           project = NDProjectAndLocation.valid().copy(code = projectCode),
           date = LocalDate.now(),
           event = NDEvent.valid().copy(number = EVENT_NUMBER),
@@ -502,8 +542,9 @@ class AutomatedTravelTimeIT : IntegrationTestBase() {
       outcomeCode: String,
       notes: String = "notes",
       endTime: LocalTime = LocalTime.of(1, 0),
+      appointmentId: Long = DELIUS_APPOINTMENT_ID,
     ) = UpdateAppointmentDto.valid(ctx).copy(
-      deliusId = DELIUS_APPOINTMENT_ID,
+      deliusId = appointmentId,
       deliusVersionToUpdate = UUID.randomUUID(),
       date = LocalDate.now(),
       startTime = LocalTime.of(0, 0),
@@ -519,9 +560,9 @@ class AutomatedTravelTimeIT : IntegrationTestBase() {
     private fun deleteEvents() = adjustmentEventEntityRepository.findAll().filter { it.eventType == AdjustmentEventType.DELETE }
   }
 
-  private fun expectedAutomatedAdjustmentId(previousCreations: Long) = DefaultAdjustmentIdGenerator().generateId(
+  private fun expectedAutomatedAdjustmentId(previousCreations: Long, appointmentId: Long = DELIUS_APPOINTMENT_ID) = DefaultAdjustmentIdGenerator().generateId(
     AutomatedAdjustmentProperties(
-      appointmentDeliusId = DELIUS_APPOINTMENT_ID,
+      appointmentDeliusId = appointmentId,
       triggerType = AdjustmentEventTriggerType.AUTOMATED_TRAVEL_TIME.name,
       previousCreations = previousCreations,
     ),

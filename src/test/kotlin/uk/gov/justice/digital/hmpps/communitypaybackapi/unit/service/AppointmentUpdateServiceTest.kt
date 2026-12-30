@@ -32,10 +32,12 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.ConflictException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.InternalServerErrorException
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventTriggerType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.valid
+import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.event.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentEventService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentEventTrigger
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentRetrievalService
@@ -48,6 +50,9 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ProjectService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.UnpaidWorkDetailsWithName
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.UpdateAppointmentValidationContextBuilder
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.UpdateAppointmentValidationService
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.CommunityPaybackSpringEvent
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.CommunityPaybackSpringEvent.AdjustmentCreatedEvent
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.CommunityPaybackSpringEvent.AppointmentUpdatedEvent
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.SentryService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.SpringEventPublisher
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.ToAppointmentEntity.toAppointmentEntity
@@ -164,6 +169,38 @@ class AppointmentUpdateServiceTest {
       verify(exactly = 2) { sentryService.captureException(any()) }
     }
 
+    @Test
+    fun `failed adjustment in a bulk request only selects its own appointment's adjustment for compensation`() {
+      val firstAppointment = AppointmentEntity.valid()
+      val secondAppointment = AppointmentEntity.valid()
+      val firstAdjustmentEvent = AdjustmentCreatedEvent.valid(firstAppointment)
+      val secondAdjustmentEvent = AdjustmentCreatedEvent.valid(secondAppointment)
+      val requestEvents = listOf(firstAdjustmentEvent, secondAdjustmentEvent)
+      val secondUpdate = updateRequest.copy(deliusId = DELIUS_APPOINTMENT_ID + 1)
+
+      every { updateAppointmentValidationService.validate(any(), any()) } returns ValidationResult.success()
+      every { appointmentRetrievalService.getOrCreateAppointmentEntity(any(), any()) } returnsMany listOf(firstAppointment, secondAppointment)
+      every { automatedTravelTimeService.onAppointmentUpdated(any()) } answers {
+        // the second adjustment has been posted by the time it fails
+        if ((firstArg() as AppointmentUpdatedEvent).appointmentEntity == secondAppointment) throw IllegalStateException("upstream")
+      }
+      val include = slot<(CommunityPaybackSpringEvent) -> Boolean>()
+      every { rollbackService.publishEventsForRollback(capture(include)) } returns Unit
+
+      val userTrigger = TRIGGER.copy(triggerType = AppointmentEventTriggerType.USER)
+      val first = service.updateAppointment(existingAppointment, updateRequest, userTrigger)
+      val second = service.updateAppointment(existingAppointment, secondUpdate, userTrigger)
+
+      assertThat(requestEvents.filter(include.captured)).containsExactly(secondAdjustmentEvent)
+      assertThat(first).isInstanceOf(Validated.Passed::class.java)
+      assertThat(first.result.warnings).isEmpty()
+      assertThat(second).isInstanceOf(Validated.Passed::class.java)
+      assertThat(second.result.warnings.map { it.code }).containsExactly("AUTOMATED_TRAVEL_TIME_FAILED")
+      verify(exactly = 1) { rollbackService.publishEventsForRollback(any()) }
+      verify(exactly = 2) { transactionManager.commit(any()) }
+      verify(exactly = 0) { transactionManager.rollback(any()) }
+    }
+
     @Nested
     inner class PickUpLocation {
       val existingWithPickUp = existingAppointment.copy(
@@ -256,7 +293,7 @@ class AppointmentUpdateServiceTest {
     }
 
     @Test
-    fun `if there's an existing entry for the delius appointment id and it's logically identical, do not send an update`() {
+    fun `if there's an existing entry for the delius appointment id and it's logically identical, do not send an update but still retry travel time`() {
       every { updateAppointmentValidationService.validate(any(), any()) } returns ValidationResult.success()
       every { appointmentEventService.hasUpdateAlreadyBeenSent(any()) } returns true
 
@@ -264,8 +301,8 @@ class AppointmentUpdateServiceTest {
 
       assertThat(result).isInstanceOf(Validated.Passed::class.java)
       assertThat(result.value).isEqualTo(Unit)
+      verify(exactly = 1) { automatedTravelTimeService.onAppointmentUpdated(any()) }
       verify(exactly = 0) {
-        automatedTravelTimeService.onAppointmentUpdated(any())
         springEventPublisher.publishEvent(any())
         communityPaybackAndDeliusClient.updateAppointment(any(), any(), any())
       }
