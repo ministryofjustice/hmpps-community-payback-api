@@ -17,6 +17,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentEventEn
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentEventTriggerType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentReasonEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntity
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventTriggerType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ProjectTypeGroup
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.CommunityPaybackSpringEvent.AppointmentCreatedEvent
@@ -41,22 +42,33 @@ class AutomatedTravelTimeService(
     private val log = LoggerFactory.getLogger(AutomatedTravelTimeService::class.java)
   }
 
+  @SuppressWarnings("TooGenericExceptionCaught")
   @EventListener
   @Transactional(Transactional.TxType.REQUIRED)
-  fun onAppointmentCreated(event: AppointmentCreatedEvent) = processAppointmentAttendance(
-    appointment = event.appointmentEntity,
-    project = event.project,
-    outcome = event.contactOutcome,
-    username = event.trigger.triggeredBy,
-  )
+  fun onAppointmentCreated(event: AppointmentCreatedEvent) {
+    try {
+      processAppointmentAttendance(
+        appointment = event.appointmentEntity,
+        project = event.project,
+        outcome = event.contactOutcome,
+        username = event.trigger.triggeredBy,
+        triggerType = event.trigger.triggerType,
+      )
+    } catch (exception: Exception) {
+      val message = "Failed to create automated travel time adjustment for Delius appointment ${event.appointmentEntity.deliusId}"
+      log.error(message, exception)
+      sentryService.captureException(IllegalStateException(message, exception))
+      throw exception
+    }
+  }
 
-  @EventListener
-  @Transactional(Transactional.TxType.REQUIRED)
+  @Transactional
   fun onAppointmentUpdated(event: AppointmentUpdatedEvent) = processAppointmentAttendance(
     appointment = event.appointmentEntity.apply { date = event.updateDto.date },
     project = event.project,
     outcome = event.contactOutcome,
     username = event.trigger.triggeredBy,
+    triggerType = event.trigger.triggerType,
   )
 
   private fun processAppointmentAttendance(
@@ -64,7 +76,10 @@ class AutomatedTravelTimeService(
     project: ProjectDto,
     outcome: ContactOutcomeEntity?,
     username: String,
+    triggerType: AppointmentEventTriggerType,
   ) {
+    // Only appointments recorded by a user get automated travel time (not scheduling or ETE course completions)
+    if (triggerType !in setOf(AppointmentEventTriggerType.USER, AppointmentEventTriggerType.SUPERVISOR_USER)) return
     if (project.providerCode !in providerCodes) return
     if (!project.supportsTravelTime()) return
 
@@ -72,7 +87,7 @@ class AutomatedTravelTimeService(
 
     if (outcome?.attended == true) {
       if (existingCreateEvent == null) {
-        createTravelTimeAdjustment(appointment, username)
+        createTravelTimeAdjustment(appointment, username, triggerType)
       }
       return
     }
@@ -87,34 +102,30 @@ class AutomatedTravelTimeService(
     triggerType = AdjustmentEventTriggerType.AUTOMATED_TRAVEL_TIME,
   ).firstOrNull()
 
-  @SuppressWarnings("TooGenericExceptionCaught")
   private fun createTravelTimeAdjustment(
     appointment: AppointmentEntity,
     username: String,
+    triggerType: AppointmentEventTriggerType,
   ) {
-    try {
-      val travelTimeReason = adjustmentReasonEntityRepository.findByDeliusCode(TRAVEL_TIME_REASON_CODE)
-        ?: error("Could not find adjustment reason with code '$TRAVEL_TIME_REASON_CODE'")
-
-      adjustmentService.createAdjustment(
-        upwDetailsId = UnpaidWorkDetailsIdDto(appointment.crn, appointment.deliusEventNumber),
-        createAdjustment = CreateAdjustmentDto(
-          taskId = null,
-          type = CreateAdjustmentTypeDto.Negative,
-          minutes = TRAVEL_TIME_MINUTES,
-          adjustmentReasonId = travelTimeReason.id,
-          adjustmentDate = appointment.date,
-          appointmentId = appointment.id,
-        ),
-        username = username,
-        adjustmentEventTriggerType = AdjustmentEventTriggerType.AUTOMATED_TRAVEL_TIME,
-      ).orThrow()
-    } catch (exception: Exception) {
-      val message = "Failed to create automated travel time adjustment for Delius appointment ${appointment.deliusId}"
-      log.error(message, exception)
-      sentryService.captureException(IllegalStateException(message, exception))
-      throw exception
-    }
+    val travelTimeReason = adjustmentReasonEntityRepository.findByDeliusCode(TRAVEL_TIME_REASON_CODE)
+      ?: error("Could not find adjustment reason with code '$TRAVEL_TIME_REASON_CODE'")
+    val result = adjustmentService.createAdjustment(
+      upwDetailsId = UnpaidWorkDetailsIdDto(appointment.crn, appointment.deliusEventNumber),
+      createAdjustment = CreateAdjustmentDto(
+        taskId = null,
+        type = CreateAdjustmentTypeDto.Negative,
+        minutes = TRAVEL_TIME_MINUTES,
+        adjustmentReasonId = travelTimeReason.id,
+        adjustmentDate = appointment.date,
+        appointmentId = appointment.id,
+      ),
+      username = username,
+      adjustmentEventTriggerType = AdjustmentEventTriggerType.AUTOMATED_TRAVEL_TIME,
+      enforceRemainingRequirement = true,
+      // Supervisors are not shown an error, the adjustment is just not created
+      skipIfExceedsRemainingRequirement = triggerType == AppointmentEventTriggerType.SUPERVISOR_USER,
+    )
+    result.orThrow()
   }
 
   private fun deleteTravelTimeAdjustment(

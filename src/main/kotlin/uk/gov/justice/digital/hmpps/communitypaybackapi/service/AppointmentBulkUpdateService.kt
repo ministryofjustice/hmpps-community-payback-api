@@ -41,7 +41,7 @@ class AppointmentBulkUpdateService(
       ?: return result(id, UpdateAppointmentOutcomeResultType.NOT_FOUND)
 
     return try {
-      appointmentUpdateService.updateAppointment(
+      val saved = appointmentUpdateService.updateAppointment(
         existingAppointment = existingAppointment,
         update = update,
         trigger = trigger,
@@ -49,7 +49,7 @@ class AppointmentBulkUpdateService(
         val item = (it.errors + it.warnings).first()
         validationErrorForAppointmentUpdateCreate(item)
       }
-      result(id, UpdateAppointmentOutcomeResultType.SUCCESS)
+      UpdateAppointmentOutcomeResultDto(id.deliusAppointmentId, UpdateAppointmentOutcomeResultType.SUCCESS, warningCodes = saved.result.warnings.map { it.code })
     } catch (e: BadRequestException) {
       logUpdateException(id, e)
       result(id, UpdateAppointmentOutcomeResultType.VALIDATION_ERROR, e.message)

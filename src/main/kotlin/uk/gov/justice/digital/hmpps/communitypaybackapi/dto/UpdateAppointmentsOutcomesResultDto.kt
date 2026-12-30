@@ -8,6 +8,7 @@ data class UpdateAppointmentOutcomeResultDto(
   val deliusId: Long,
   val result: UpdateAppointmentOutcomeResultType,
   val errorMessage: String? = null,
+  val warningCodes: List<String> = emptyList(),
 )
 
 enum class UpdateAppointmentOutcomeResultType {
