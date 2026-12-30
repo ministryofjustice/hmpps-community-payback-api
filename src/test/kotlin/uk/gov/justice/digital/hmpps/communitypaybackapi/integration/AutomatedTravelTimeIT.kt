@@ -8,8 +8,6 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.test.context.TestPropertySource
-import org.springframework.test.web.reactive.server.StatusAssertions
-import org.springframework.test.web.reactive.server.WebTestClient
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDAdjustment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDAdjustmentRequest
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDAdjustmentType
@@ -23,6 +21,9 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDProjectType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDUpwDetails
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AttendanceDataDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentOutcomeResultType
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentsDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentsOutcomesResultDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentEventEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentEventEntityRepository
@@ -32,6 +33,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentReasonE
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AdjustmentType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntityRepository
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity.Companion.CODE_ATTENDED_COMPLIED
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.client.valid
@@ -41,6 +43,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.persist
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.random
 import uk.gov.justice.digital.hmpps.communitypaybackapi.integration.util.DomainEventAsserter
+import uk.gov.justice.digital.hmpps.communitypaybackapi.integration.util.bodyAsObject
 import uk.gov.justice.digital.hmpps.communitypaybackapi.integration.wiremock.CommunityPaybackAndDeliusMockServer
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AdjustmentIdGenerator.AutomatedAdjustmentProperties
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AutomatedTravelTimeService
@@ -68,6 +71,9 @@ class AutomatedTravelTimeIT : IntegrationTestBase() {
 
   @Autowired
   lateinit var appointmentEntityRepository: AppointmentEntityRepository
+
+  @Autowired
+  lateinit var appointmentEventEntityRepository: AppointmentEventEntityRepository
 
   @Autowired
   lateinit var contactOutcomeEntityRepository: ContactOutcomeEntityRepository
@@ -258,13 +264,13 @@ class AutomatedTravelTimeIT : IntegrationTestBase() {
 
       // the adjustment is created in NDelius, but the request then fails
       CommunityPaybackAndDeliusMockServer.setupGetAdjustment404Response(reference = expectedId)
-      updateAppointment(outcomeCode = CODE_ATTENDED_COMPLIED, expectedStatus = { it.is5xxServerError })
+      updateAppointment(outcomeCode = CODE_ATTENDED_COMPLIED, expectedWarning = "AUTOMATED_TRAVEL_TIME_FAILED")
 
       assertThat(adjustmentEventEntityRepository.findAll()).isEmpty()
       assertThat(adjustmentEntityRepository.findAll()).isEmpty()
 
       CommunityPaybackAndDeliusMockServer.setupGetAdjustmentResponse(reference = expectedId, adjustment = NDAdjustment.valid())
-      updateAppointment(outcomeCode = CODE_ATTENDED_COMPLIED)
+      updateAppointment(outcomeCode = CODE_ATTENDED_COMPLIED, notes = "revised notes")
 
       // both attempts post the same reference
       CommunityPaybackAndDeliusMockServer.verifyPostAdjustment(
@@ -312,28 +318,112 @@ class AutomatedTravelTimeIT : IntegrationTestBase() {
     }
 
     @Test
-    fun `travel time exceeding the remaining requirement time is still applied`() {
+    fun `admin update is applied but returns a warning when travel time exceeds the remaining requirement time`() {
       // the 30 minutes credited by the appointment fits, but the 60 minute travel time adjustment doesn't
       setupAppointment(requiredMinutes = 45)
 
       updateAppointment(
         outcomeCode = CODE_ATTENDED_COMPLIED,
         endTime = LocalTime.of(0, 30),
+        expectedWarning = "TRAVEL_TIME_EXCEEDS_REMAINING_REQUIREMENT_TIME",
       )
 
-      CommunityPaybackAndDeliusMockServer.verifyPostAdjustment(username = USERNAME, count = 1)
-      assertThat(automatedCreateEvents(appointmentEntity())).hasSize(1)
+      CommunityPaybackAndDeliusMockServer.verifyPutAppointmentRequest(projectCode, DELIUS_APPOINTMENT_ID)
+      CommunityPaybackAndDeliusMockServer.verifyPostAdjustment(username = USERNAME, count = 0)
+      assertThat(adjustmentEventEntityRepository.findAll()).isEmpty()
+      assertThat(appointmentEventEntityRepository.findAll()).hasSize(1)
+      domainEventAsserter.assertEventCount("community-payback.appointment.updated", 1)
+      domainEventAsserter.assertEventCount("community-payback.adjustment.created", 0)
     }
 
     @Test
-    fun `failure deleting the adjustment upstream fails the update and keeps the adjustment`() {
+    fun `resubmitting an update after a travel time warning warns again without creating an adjustment`() {
+      setupAppointment(requiredMinutes = 45)
+
+      updateAppointment(
+        outcomeCode = CODE_ATTENDED_COMPLIED,
+        endTime = LocalTime.of(0, 30),
+        expectedWarning = "TRAVEL_TIME_EXCEEDS_REMAINING_REQUIREMENT_TIME",
+      )
+      updateAppointment(
+        outcomeCode = CODE_ATTENDED_COMPLIED,
+        endTime = LocalTime.of(0, 30),
+        expectedWarning = "TRAVEL_TIME_EXCEEDS_REMAINING_REQUIREMENT_TIME",
+      )
+
+      CommunityPaybackAndDeliusMockServer.verifyPostAdjustment(username = USERNAME, count = 0)
+      assertThat(adjustmentEventEntityRepository.findAll()).isEmpty()
+    }
+
+    @Test
+    fun `admin update is applied but warns when posting the adjustment upstream fails`() {
+      setupAppointment()
+      CommunityPaybackAndDeliusMockServer.setupPostAdjustmentErrorResponse(username = USERNAME)
+
+      updateAppointment(outcomeCode = CODE_ATTENDED_COMPLIED, expectedWarning = "AUTOMATED_TRAVEL_TIME_FAILED")
+
+      CommunityPaybackAndDeliusMockServer.verifyPutAppointmentRequest(projectCode, DELIUS_APPOINTMENT_ID)
+      // only the pre-emptive orphan clean up before posting; there is nothing created to roll back
+      CommunityPaybackAndDeliusMockServer.verifyDeleteAdjustment(reference = expectedAutomatedAdjustmentId(0), count = 1)
+      assertThat(appointmentEventEntityRepository.findAll()).hasSize(1)
+      assertThat(adjustmentEventEntityRepository.findAll()).isEmpty()
+      assertThat(adjustmentEntityRepository.findAll()).isEmpty()
+    }
+
+    @Test
+    fun `bulk update reports the travel time warning code against the appointment that exceeded the requirement`() {
+      setupAppointment(requiredMinutes = 45)
+
+      val result = webTestClient.put()
+        .uri("/admin/projects/$projectCode/appointments/bulk")
+        .addAdminUiAuthHeader(USERNAME)
+        .bodyValue(UpdateAppointmentsDto(updates = listOf(updateDto(CODE_ATTENDED_COMPLIED, endTime = LocalTime.of(0, 30)))))
+        .exchange()
+        .expectStatus()
+        .isOk
+        .bodyAsObject<UpdateAppointmentsOutcomesResultDto>()
+
+      assertThat(result.results).hasSize(1)
+      assertThat(result.results[0].result).isEqualTo(UpdateAppointmentOutcomeResultType.SUCCESS)
+      assertThat(result.results[0].warningCodes).containsExactly("TRAVEL_TIME_EXCEEDS_REMAINING_REQUIREMENT_TIME")
+      CommunityPaybackAndDeliusMockServer.verifyPostAdjustment(username = USERNAME, count = 0)
+      assertThat(adjustmentEventEntityRepository.findAll()).isEmpty()
+    }
+
+    @Test
+    fun `supervisor update succeeds without creating travel time when it exceeds the remaining requirement time`() {
+      setupAppointment(requiredMinutes = 45)
+
+      updateAppointment(
+        outcomeCode = CODE_ATTENDED_COMPLIED,
+        endTime = LocalTime.of(0, 30),
+        supervisor = true,
+      )
+
+      CommunityPaybackAndDeliusMockServer.verifyPostAdjustment(username = USERNAME, count = 0)
+      assertThat(automatedCreateEvents(appointmentEntity())).isEmpty()
+    }
+
+    @Test
+    fun `supervisor update survives an upstream adjustment failure without a warning`() {
+      setupAppointment()
+      CommunityPaybackAndDeliusMockServer.setupGetAdjustment404Response(reference = expectedAutomatedAdjustmentId(0))
+
+      updateAppointment(outcomeCode = CODE_ATTENDED_COMPLIED, supervisor = true)
+
+      assertThat(appointmentEventEntityRepository.findAll()).isNotEmpty()
+      assertThat(adjustmentEventEntityRepository.findAll()).isEmpty()
+    }
+
+    @Test
+    fun `failure deleting the adjustment upstream warns the admin and keeps the adjustment`() {
       setupAppointment()
       updateAppointment(outcomeCode = CODE_ATTENDED_COMPLIED)
       val createEvent = automatedCreateEvents(appointmentEntity()).single()
 
       CommunityPaybackAndDeliusMockServer.setupDeleteAdjustmentResponse(reference = createEvent.id, status = 500)
 
-      updateAppointment(outcomeCode = nonAttendedOutcomeCode, expectedStatus = { it.is5xxServerError })
+      updateAppointment(outcomeCode = nonAttendedOutcomeCode, expectedWarning = "AUTOMATED_TRAVEL_TIME_FAILED")
 
       assertThat(automatedCreateEvents(appointmentEntity()).map { it.id }).containsExactly(createEvent.id)
       assertThat(deleteEvents()).isEmpty()
@@ -384,28 +474,45 @@ class AutomatedTravelTimeIT : IntegrationTestBase() {
       outcomeCode: String,
       notes: String = "notes",
       endTime: LocalTime = LocalTime.of(1, 0),
-      expectedStatus: (StatusAssertions) -> WebTestClient.ResponseSpec = { it.isOk },
+      expectedWarning: String? = null,
+      supervisor: Boolean = false,
     ) {
-      webTestClient.put()
-        .uri("/admin/projects/$projectCode/appointments/$DELIUS_APPOINTMENT_ID")
-        .addAdminUiAuthHeader(USERNAME)
-        .bodyValue(
-          UpdateAppointmentDto.valid(ctx).copy(
-            deliusId = DELIUS_APPOINTMENT_ID,
-            deliusVersionToUpdate = UUID.randomUUID(),
-            date = LocalDate.now(),
-            startTime = LocalTime.of(0, 0),
-            endTime = endTime,
-            contactOutcomeCode = outcomeCode,
-            attendanceData = AttendanceDataDto.valid(),
-            notes = notes,
-            sensitive = false,
-          ),
-        )
+      val request = webTestClient.put()
+      val spec = if (supervisor) {
+        request.uri("/supervisor/projects/$projectCode/appointments/$DELIUS_APPOINTMENT_ID").addSupervisorUiAuthHeader(USERNAME)
+      } else {
+        request.uri("/admin/projects/$projectCode/appointments/$DELIUS_APPOINTMENT_ID").addAdminUiAuthHeader(USERNAME)
+      }
+      val response = spec
+        .bodyValue(updateDto(outcomeCode, notes, endTime))
         .exchange()
         .expectStatus()
-        .let(expectedStatus)
+        .isOk
+        .expectBody()
+        .jsonPath("$.success").isEqualTo(true)
+        .jsonPath("$.errors").isEmpty
+      if (expectedWarning == null) {
+        response.jsonPath("$.warnings").isEmpty
+      } else {
+        response.jsonPath("$.warnings[0].code").isEqualTo(expectedWarning)
+      }
     }
+
+    private fun updateDto(
+      outcomeCode: String,
+      notes: String = "notes",
+      endTime: LocalTime = LocalTime.of(1, 0),
+    ) = UpdateAppointmentDto.valid(ctx).copy(
+      deliusId = DELIUS_APPOINTMENT_ID,
+      deliusVersionToUpdate = UUID.randomUUID(),
+      date = LocalDate.now(),
+      startTime = LocalTime.of(0, 0),
+      endTime = endTime,
+      contactOutcomeCode = outcomeCode,
+      attendanceData = AttendanceDataDto.valid(),
+      notes = notes,
+      sensitive = false,
+    )
 
     private fun appointmentEntity() = appointmentEntityRepository.findByDeliusId(DELIUS_APPOINTMENT_ID)!!
 

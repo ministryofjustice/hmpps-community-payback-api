@@ -5,18 +5,25 @@ import io.mockk.impl.annotations.InjectMockKs
 import io.mockk.impl.annotations.MockK
 import io.mockk.impl.annotations.RelaxedMockK
 import io.mockk.junit5.MockKExtension
+import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import io.mockk.verifyOrder
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.CommunityPaybackAndDeliusClient
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDUpdateAppointment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.FindResult
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.Validated
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidatedException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResult
+import uk.gov.justice.digital.hmpps.communitypaybackapi.common.validation.ValidationResultItem
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.OffenderNameDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.PickUpDataDto
@@ -25,6 +32,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.ConflictException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.InternalServerErrorException
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventTriggerType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.ContactOutcomeEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.dto.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.entity.valid
@@ -33,11 +41,14 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentEvent
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentRetrievalService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentUpdateService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AppointmentValidationService
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.AutomatedTravelTimeService
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.NDeliusRollbackService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.OffenderService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.ProjectService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.UnpaidWorkDetailsWithName
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.UpdateAppointmentValidationContextBuilder
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.UpdateAppointmentValidationService
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.SentryService
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.SpringEventPublisher
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.ToAppointmentEntity.toAppointmentEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.unit.util.WebClientResponseExceptionFactory
@@ -69,6 +80,17 @@ class AppointmentUpdateServiceTest {
 
   @MockK
   lateinit var validationContextBuilder: UpdateAppointmentValidationContextBuilder
+  private val transactionManager = mockk<PlatformTransactionManager>(relaxed = true)
+  val transactionTemplate = TransactionTemplate(transactionManager)
+
+  @RelaxedMockK
+  lateinit var automatedTravelTimeService: AutomatedTravelTimeService
+
+  @RelaxedMockK
+  lateinit var rollbackService: NDeliusRollbackService
+
+  @RelaxedMockK
+  lateinit var sentryService: SentryService
 
   @InjectMockKs
   lateinit var service: AppointmentUpdateService
@@ -96,6 +118,51 @@ class AppointmentUpdateServiceTest {
 
     val existingAppointment = AppointmentDto.valid().copy(id = DELIUS_APPOINTMENT_ID, projectCode = PROJECT_CODE)
     val updateRequest = UpdateAppointmentDto.valid().copy(deliusId = DELIUS_APPOINTMENT_ID)
+
+    @Test
+    fun `invalid appointment stays failed and does not trigger travel time`() {
+      val error = ValidationResultItem("$.startTime", "INVALID_START_TIME", emptyMap())
+      val validation = ValidationResult(listOf(error), emptyList())
+      every { updateAppointmentValidationService.validate(any(), any()) } returns validation
+
+      val result = service.updateAppointment(existingAppointment, updateRequest, TRIGGER)
+
+      assertThat(result).isInstanceOf(Validated.Failed::class.java)
+      assertThat(result.result).isEqualTo(validation)
+      verify(exactly = 0) { automatedTravelTimeService.onAppointmentUpdated(any()) }
+    }
+
+    @Test
+    fun `remaining time error becomes an admin warning after save`() {
+      val issue = ValidationResultItem("$.startTime", "TRAVEL_TIME_EXCEEDS_REMAINING_REQUIREMENT_TIME", emptyMap())
+      every { updateAppointmentValidationService.validate(any(), any()) } returns ValidationResult.success()
+      every { automatedTravelTimeService.onAppointmentUpdated(any()) } throws ValidatedException(Validated.Failed<Unit>(ValidationResult(listOf(issue), emptyList())))
+
+      val result = service.updateAppointment(existingAppointment, updateRequest, TRIGGER.copy(triggerType = AppointmentEventTriggerType.USER))
+
+      assertThat(result).isInstanceOf(Validated.Passed::class.java)
+      assertThat(result.result.errors).isEmpty()
+      assertThat(result.result.warnings).containsExactly(issue)
+    }
+
+    @Test
+    fun `unexpected adjustment failures are reported only to admins and logged for both roles`() {
+      every { updateAppointmentValidationService.validate(any(), any()) } returns ValidationResult.success()
+      every { automatedTravelTimeService.onAppointmentUpdated(any()) } throws IllegalStateException("upstream")
+
+      for (role in listOf(AppointmentEventTriggerType.USER, AppointmentEventTriggerType.SUPERVISOR_USER)) {
+        val result = service.updateAppointment(existingAppointment, updateRequest, TRIGGER.copy(triggerType = role))
+
+        assertThat(result).isInstanceOf(Validated.Passed::class.java)
+        assertThat(result.result.errors).isEmpty()
+        if (role == AppointmentEventTriggerType.USER) {
+          assertThat(result.result.warnings.map { it.code }).containsExactly("AUTOMATED_TRAVEL_TIME_FAILED")
+        } else {
+          assertThat(result.result.warnings).isEmpty()
+        }
+      }
+      verify(exactly = 2) { sentryService.captureException(any()) }
+    }
 
     @Nested
     inner class PickUpLocation {
@@ -172,6 +239,11 @@ class AppointmentUpdateServiceTest {
         trigger = TRIGGER,
       )
 
+      verifyOrder {
+        springEventPublisher.publishEvent(any())
+        transactionManager.commit(any())
+        automatedTravelTimeService.onAppointmentUpdated(any())
+      }
       verify {
         appointmentRetrievalService.getOrCreateAppointmentEntity(any(), name)
         springEventPublisher.publishEvent(any())
@@ -188,13 +260,12 @@ class AppointmentUpdateServiceTest {
       every { updateAppointmentValidationService.validate(any(), any()) } returns ValidationResult.success()
       every { appointmentEventService.hasUpdateAlreadyBeenSent(any()) } returns true
 
-      service.updateAppointment(
-        existingAppointment = existingAppointment,
-        update = updateRequest,
-        trigger = TRIGGER,
-      )
+      val result = service.updateAppointment(existingAppointment, updateRequest, TRIGGER)
 
+      assertThat(result).isInstanceOf(Validated.Passed::class.java)
+      assertThat(result.value).isEqualTo(Unit)
       verify(exactly = 0) {
+        automatedTravelTimeService.onAppointmentUpdated(any())
         springEventPublisher.publishEvent(any())
         communityPaybackAndDeliusClient.updateAppointment(any(), any(), any())
       }

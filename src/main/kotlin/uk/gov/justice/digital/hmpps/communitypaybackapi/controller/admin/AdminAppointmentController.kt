@@ -97,7 +97,7 @@ class AdminAppointmentController(
     responses = [
       ApiResponse(
         responseCode = "200",
-        description = "Appointment update is (or has already) been recorded",
+        description = "Appointment recorded. Warnings indicate if automated travel time could not be applied.",
       ),
       ApiResponse(
         responseCode = "404",
@@ -143,6 +143,7 @@ class AdminAppointmentController(
       ),
     )
 
+    // The appointment update is kept, but the user is told if travel time could not be applied
     return ApiResponseBody.fromValidated(updatedAppointment).toResponseEntity()
   }
 
