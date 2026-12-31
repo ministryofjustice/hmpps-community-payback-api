@@ -175,6 +175,12 @@ interface CommunityPaybackAndDeliusClient {
   @GetExchange("/case/{crn}/personal-circumstances")
   fun getPersonalCircumstances(@PathVariable crn: String): List<NDPersonalCircumstances>
 
+  @GetExchange("/case/{crn}/registrations")
+  fun getRegistrations(@PathVariable crn: String): NDRegistrationResponse
+
+  @GetExchange("/case/{crn}/disabilities")
+  fun getDisabilities(@PathVariable crn: String): List<NDDisability>
+
   @GetExchange("/adjustments/{reference}")
   fun getAdjustment(@PathVariable reference: UUID): NDAdjustment
 
@@ -415,10 +421,25 @@ data class NDCaseSummary(
   val name: NDName,
   val dateOfBirth: LocalDate,
   val currentExclusion: Boolean,
+  val exclusionMessage: String? = null,
   val currentRestriction: Boolean,
+  val restrictionMessage: String? = null,
+  val personManager: NDPersonManager? = null,
+  val requirementManagers: List<NDRequirementManager> = emptyList(),
 ) {
   companion object
 }
+
+data class NDPersonManager(
+  val name: NDSupervisorName,
+  val grade: NDGrade?,
+)
+
+data class NDRequirementManager(
+  val requirementId: Long?,
+  val name: NDSupervisorName,
+  val grade: NDGrade?,
+)
 
 data class NDEvent(
   val number: Int,
@@ -666,6 +687,7 @@ data class NDUpwDetails(
   val court: NDCodeDescription?,
   val mainOffence: NDMainOffence,
   val unpaidWorkRequirements: List<NDRequirementSubType>,
+  val notes: String? = null,
 ) {
   companion object
 }
@@ -750,3 +772,14 @@ data class NDDocumentListResponse(
 data class NDUpdateAppointments(val appointments: List<NDUpdateAppointmentItem>)
 
 data class NDUpdateAppointmentItem(val appointmentId: Long, val appointment: NDUpdateAppointment)
+
+data class NDRegistrationResponse(val registrations: List<NDCodeDescription> = emptyList())
+
+data class NDDisability(
+  val type: NDCodeDescription?,
+  val condition: NDCodeDescription?,
+  val diagnosed: NDCodeDescription?,
+  val startDate: LocalDate?,
+  val endDate: LocalDate?,
+  val notes: String?,
+)

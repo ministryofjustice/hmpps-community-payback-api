@@ -13,11 +13,14 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.client.AllRoshRisk
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.ArnsClient
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.CommunityPaybackAndDeliusClient
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDCaseDetailsSummary
+import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDCodeDescription
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDPersonalCircumstances
+import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDRegistrationResponse
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDUpwDetails
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.OverallRiskLevel
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.RiskRoshSummary
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.PersonalCircumstancesTypeDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.RegistrationDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsIdDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.client.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.OffenderService
@@ -304,6 +307,54 @@ class OffenderServiceTest {
 
       assertThat(result).hasSize(2)
       assertThat(result!!.map { it.subType?.code }).containsOnly("K09")
+    }
+  }
+
+  @Nested
+  inner class GetRegistrationsTest {
+    @Test
+    fun `returns registrations for visible case`() {
+      every { communityPaybackAndDeliusClient.getUpwDetailsSummary(CRN, USER_NAME) } returns NDCaseDetailsSummary.valid()
+      every { communityPaybackAndDeliusClient.getRegistrations(CRN) } returns
+        NDRegistrationResponse(listOf(NDCodeDescription("RHRH", "High RoSH")))
+
+      assertThat(service.getRegistrations(CRN, USER_NAME)).containsExactly(RegistrationDto("RHRH", "High RoSH"))
+    }
+
+    @Test
+    fun `returns nothing for limited case without calling registrations`() {
+      val limited = NDCaseDetailsSummary.valid().let { it.copy(case = it.case.copy(currentExclusion = true)) }
+      every { communityPaybackAndDeliusClient.getUpwDetailsSummary(CRN, USER_NAME) } returns limited
+
+      assertThat(service.getRegistrations(CRN, USER_NAME)).isEmpty()
+      verify(exactly = 0) { communityPaybackAndDeliusClient.getRegistrations(any()) }
+    }
+
+    @Test
+    fun `returns null if case not found`() {
+      every { communityPaybackAndDeliusClient.getUpwDetailsSummary(CRN, USER_NAME) } throws WebClientResponseExceptionFactory.notFound()
+
+      assertThat(service.getRegistrations(CRN, USER_NAME)).isNull()
+    }
+  }
+
+  @Nested
+  inner class GetPersonalCircumstancesForUserTest {
+    @Test
+    fun `returns personal circumstances for visible case`() {
+      every { communityPaybackAndDeliusClient.getUpwDetailsSummary(CRN, USER_NAME) } returns NDCaseDetailsSummary.valid()
+      every { communityPaybackAndDeliusClient.getPersonalCircumstances(CRN) } returns listOf(NDPersonalCircumstances.valid("K", "K09"))
+
+      assertThat(service.getPersonalCircumstancesForUser(CRN, USER_NAME)).hasSize(1)
+    }
+
+    @Test
+    fun `returns nothing for limited case without fetching circumstances`() {
+      val limited = NDCaseDetailsSummary.valid().let { it.copy(case = it.case.copy(currentRestriction = true)) }
+      every { communityPaybackAndDeliusClient.getUpwDetailsSummary(CRN, USER_NAME) } returns limited
+
+      assertThat(service.getPersonalCircumstancesForUser(CRN, USER_NAME)).isEmpty()
+      verify(exactly = 0) { communityPaybackAndDeliusClient.getPersonalCircumstances(any()) }
     }
   }
 }

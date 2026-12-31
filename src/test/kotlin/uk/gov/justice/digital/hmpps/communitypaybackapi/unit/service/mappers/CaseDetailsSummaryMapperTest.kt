@@ -3,6 +3,10 @@ package uk.gov.justice.digital.hmpps.communitypaybackapi.unit.service.mappers
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDCaseDetailsSummary
+import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDCaseSummary
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDCodeDescription
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDMainOffence
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDUpwDetails
@@ -84,6 +88,28 @@ class CaseDetailsSummaryMapperTest {
       val result = NDUpwDetails.valid().copy(convictionDate = null).toDto()
 
       assertThat(result.convictionDate).isNull()
+    }
+  }
+
+  @Nested
+  inner class NDCaseDetailsSummaryNotes {
+    private val upwDetails = listOf(NDUpwDetails.valid().copy(notes = "sensitive notes"))
+
+    @Test
+    fun `includes notes for a visible case`() {
+      val result = NDCaseDetailsSummary(NDCaseSummary.valid(), upwDetails).toDto()
+
+      assertThat(result.unpaidWorkDetails.single().notes).isEqualTo("sensitive notes")
+    }
+
+    @ParameterizedTest
+    @CsvSource("true,false", "false,true")
+    fun `hides notes for a limited case`(exclusion: Boolean, restriction: Boolean) {
+      val case = NDCaseSummary.valid().copy(currentExclusion = exclusion, currentRestriction = restriction)
+
+      val result = NDCaseDetailsSummary(case, upwDetails).toDto()
+
+      assertThat(result.unpaidWorkDetails.single().notes).isNull()
     }
   }
 }

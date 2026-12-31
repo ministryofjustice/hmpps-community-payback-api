@@ -6,9 +6,13 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import tools.jackson.module.kotlin.readValue
+import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDCodeDescription
+import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDDisability
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDPersonalCircumstances
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.PersonalCircumstancesCodeDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.factory.client.valid
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toDto
+import java.time.LocalDate
 
 class PersonalCircumstancesMapperTest {
   @ParameterizedTest
@@ -60,5 +64,23 @@ class PersonalCircumstancesMapperTest {
   @Test
   fun `maps an empty list`() {
     assertThat(emptyList<NDPersonalCircumstances>().toDto()).isEmpty()
+  }
+
+  @Test
+  fun `maps disability`() {
+    val result = NDDisability(
+      type = NDCodeDescription("D", "Medical"),
+      condition = NDCodeDescription("E", "Epilepsy"),
+      diagnosed = null,
+      startDate = LocalDate.of(2020, 1, 2),
+      endDate = null,
+      notes = "Carries medication",
+    ).toDto()
+
+    assertThat(result.type).isEqualTo(PersonalCircumstancesCodeDto("D", "Medical"))
+    assertThat(result.condition).isEqualTo(PersonalCircumstancesCodeDto("E", "Epilepsy"))
+    assertThat(result.diagnosed).isNull()
+    assertThat(result.startDate).isEqualTo(LocalDate.of(2020, 1, 2))
+    assertThat(result.notes).isEqualTo("Carries medication")
   }
 }

@@ -29,5 +29,6 @@ fun UnpaidWorkDetailsDto.toCommonDto(): CommonUnpaidWorkDetailsDto {
     convictionDate = convictionDate,
     court = court,
     mainOffence = mainOffence,
+    notes = notes,
   )
 }

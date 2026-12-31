@@ -96,6 +96,13 @@ class CommonCaseDetailsSummaryMapperTest {
     }
 
     @Test
+    fun `maps notes`() {
+      val result = NDUpwDetails.valid().copy(notes = "Size 9 boots").toDto().toCommonDto()
+
+      assertThat(result.notes).isEqualTo("Size 9 boots")
+    }
+
+    @Test
     fun `maps correctly when conviction date is not provided`() {
       val result = NDUpwDetails.valid().copy(convictionDate = null).toDto().toCommonDto()
 
