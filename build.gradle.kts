@@ -25,6 +25,8 @@ configurations {
       when {
         requested.group == "org.springframework" && requested.name in patchedSpringModules ->
           useVersion("7.1.1") // CVE-2026-59451, CVE-2026-59495, CVE-2026-59496, CVE-2026-123896
+        requested.group == "org.apache.httpcomponents.client5" && requested.name == "httpclient5" ->
+          useVersion("5.6.6") // CVE-2026-135460 (SNYK-JAVA-ORGAPACHEHTTPCOMPONENTSCLIENT5-24872755 and -24872700)
         requested.group == "org.apache.tomcat.embed" ->
           useVersion("11.0.30") // CVE-2026-95517 and other Tomcat CVEs fixed after 11.0.27
       }
