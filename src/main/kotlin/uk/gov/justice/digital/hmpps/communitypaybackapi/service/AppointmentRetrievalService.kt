@@ -22,6 +22,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.toMulti
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.AppointmentMappers
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.ToAppointmentEntity.toAppointmentEntity
 import java.time.LocalDate
+import java.util.UUID
 
 @Service
 class AppointmentRetrievalService(
@@ -34,7 +35,13 @@ class AppointmentRetrievalService(
   private val adjustmentEventEntityRepository: AdjustmentEventEntityRepository,
 ) {
 
-  fun getAppointment(id: DeliusAppointmentIdDto): AppointmentDto? = try {
+  fun getAppointment(id: DeliusAppointmentIdDto): AppointmentDto? = getAppointmentWithDeliusReference(id)?.first
+
+  /**
+   * Also returns the external reference held in NDelius, because [AppointmentDto.communityPaybackId]
+   * falls back to the local entity's ID when NDelius has no reference
+   */
+  fun getAppointmentWithDeliusReference(id: DeliusAppointmentIdDto): Pair<AppointmentDto, UUID?>? = try {
     communityPaybackAndDeliusClient.getAppointment(
       projectCode = id.projectCode,
       appointmentId = id.deliusAppointmentId,
@@ -52,7 +59,7 @@ class AppointmentRetrievalService(
         emptyList()
       }
 
-      appointmentMappers.toDto(appointment, appointmentEntity, projectType, adjustments)
+      appointmentMappers.toDto(appointment, appointmentEntity, projectType, adjustments) to appointment.reference
     }
   } catch (_: WebClientResponseException.NotFound) {
     null

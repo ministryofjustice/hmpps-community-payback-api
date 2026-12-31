@@ -15,11 +15,11 @@ class AppointmentLinkService(
 
   @Transactional
   fun linkDeliusAppointment(id: DeliusAppointmentIdDto): CreatedAppointmentDto? {
-    val appointment = appointmentRetrievalService.getAppointment(id) ?: return null
+    val (appointment, deliusReference) = appointmentRetrievalService.getAppointmentWithDeliusReference(id) ?: return null
 
     val entity = appointmentRetrievalService.getOrCreateAppointmentEntity(appointment, null)
 
-    if (appointment.communityPaybackId == null) {
+    if (deliusReference == null) {
       communityPaybackAndDeliusClient.setAppointmentReference(
         projectCode = id.projectCode,
         appointmentId = id.deliusAppointmentId,
