@@ -6,11 +6,14 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.client.ArnsClient
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.CommunityPaybackAndDeliusClient
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CaseDetailsSummaryDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CommonCaseDetailsSummaryDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.DisabilityDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.OffenderNameDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.PersonalCircumstancesDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.PersonalCircumstancesTypeDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.RegistrationDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UnpaidWorkDetailsIdDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.isLimited
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toCommonDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toDomain
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.mappers.toDto
@@ -56,6 +59,21 @@ class OffenderService(
 
   fun getNameIgnoringLimitedStatus(crn: String): OffenderNameDto? = try {
     communityPaybackAndDeliusClient.getUpwDetailsSummary(crn, null).case.toOffenderNameDto()
+  } catch (_: WebClientResponseException.NotFound) {
+    null
+  }
+
+  /** Registrations are sensitive, so nothing is returned for limited (LAO) cases. */
+  fun getRegistrations(crn: String, userName: String?): List<RegistrationDto>? = withVisibleCase(crn, userName) {
+    communityPaybackAndDeliusClient.getRegistrations(crn).registrations.map { RegistrationDto(it.code, it.description) }
+  }
+
+  fun getDisabilities(crn: String, userName: String?): List<DisabilityDto>? = withVisibleCase(crn, userName) {
+    communityPaybackAndDeliusClient.getDisabilities(crn).map { it.toDto() }
+  }
+
+  private fun <T> withVisibleCase(crn: String, userName: String?, block: () -> List<T>): List<T>? = try {
+    if (communityPaybackAndDeliusClient.getUpwDetailsSummary(crn, userName).case.isLimited()) emptyList() else block()
   } catch (_: WebClientResponseException.NotFound) {
     null
   }

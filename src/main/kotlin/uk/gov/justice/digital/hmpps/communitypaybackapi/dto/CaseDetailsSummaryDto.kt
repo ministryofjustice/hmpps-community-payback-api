@@ -28,6 +28,7 @@ data class UnpaidWorkDetailsDto(
   val convictionDate: LocalDate?,
   val court: CourtDto?,
   val mainOffence: MainOffenceDto,
+  val notes: String? = null,
 ) {
   companion object
 }

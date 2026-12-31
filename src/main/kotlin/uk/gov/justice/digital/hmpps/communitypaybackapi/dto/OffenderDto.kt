@@ -42,6 +42,8 @@ sealed interface OffenderDto {
 
   data class OffenderLimitedDto(
     override val crn: String,
+    val exclusionMessage: String? = null,
+    val restrictionMessage: String? = null,
   ) : OffenderDto {
     override val objectType = OffenderType.LIMITED
   }
@@ -52,6 +54,8 @@ sealed interface OffenderDto {
     val surname: String?,
     val middleNames: List<String>?,
     val dateOfBirth: LocalDate?,
+    val orderManager: ManagerDto? = null,
+    val requirementManagers: List<RequirementManagerDto> = emptyList(),
   ) : OffenderDto {
     override val objectType = OffenderType.FULL
   }
@@ -77,3 +81,15 @@ data class OffenderNameDto(
 ) {
   companion object
 }
+
+data class ManagerDto(
+  val forename: String,
+  val middleName: String?,
+  val surname: String,
+  val grade: String?,
+)
+
+data class RequirementManagerDto(
+  val requirementId: Long?,
+  val manager: ManagerDto,
+)

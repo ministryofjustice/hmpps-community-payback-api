@@ -36,6 +36,7 @@ fun NDUpwDetails.toDto(): UnpaidWorkDetailsDto {
     convictionDate = this.convictionDate,
     court = this.court?.toDto(),
     mainOffence = this.mainOffence.toDto(),
+    notes = this.notes,
   )
 }
 

@@ -26,6 +26,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDAppointment
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDAppointmentSummary
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDCaseDetailsSummary
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDCaseSummary
+import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDDisability
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDPersonalCircumstances
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDPickUpLocation
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDPickUpLocationsResponse
@@ -33,6 +34,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDProject
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDProjectOutcomeStats
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDProviderSummaries
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDProviderTeamSummaries
+import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDRegistrationResponse
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDSessionSummary
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDSupervisor
 import uk.gov.justice.digital.hmpps.communitypaybackapi.client.NDSupervisorSummaries
@@ -481,6 +483,28 @@ object CommunityPaybackAndDeliusMockServer {
           .withHeader("Content-Type", "application/json")
           .withBody(jsonMapper.writeValueAsString(personalCircumstances)),
       ),
+    )
+  }
+
+  fun setupGetRegistrationsResponse(crn: String, registrations: NDRegistrationResponse) {
+    WireMock.stubFor(
+      get(urlPathEqualTo("/community-payback-and-delius/case/$crn/registrations"))
+        .willReturn(
+          aResponse()
+            .withHeader("Content-Type", "application/json")
+            .withBody(jsonMapper.writeValueAsString(registrations)),
+        ),
+    )
+  }
+
+  fun setupGetDisabilitiesResponse(crn: String, disabilities: List<NDDisability>) {
+    WireMock.stubFor(
+      get(urlPathEqualTo("/community-payback-and-delius/case/$crn/disabilities"))
+        .willReturn(
+          aResponse()
+            .withHeader("Content-Type", "application/json")
+            .withBody(jsonMapper.writeValueAsString(disabilities)),
+        ),
     )
   }
 
