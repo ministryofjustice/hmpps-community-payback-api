@@ -13,6 +13,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentsDt
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentsOutcomesResultDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.exceptions.BadRequestException
 import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.SentryService
+import uk.gov.justice.digital.hmpps.communitypaybackapi.service.internal.TelemetryService
 
 /**
  * Applies all valid updates in a request to Delius using a single bulk call, instead of
@@ -28,7 +29,12 @@ class AppointmentBulkUpdateV2Service(
   private val appointmentRetrievalService: AppointmentRetrievalService,
   private val appointmentUpdateService: AppointmentUpdateService,
   private val sentryService: SentryService,
+  private val telemetryService: TelemetryService,
 ) {
+
+  private companion object {
+    const val BULK_UPDATE_REJECTED_EVENT = "CommunityPaybackBulkUpdateRejected"
+  }
 
   private val log = LoggerFactory.getLogger(this::class.java)
 
@@ -79,13 +85,19 @@ class AppointmentBulkUpdateV2Service(
           val exception = validationErrorForAppointmentUpdateCreate(item)
           Preparation.Done(result(update, UpdateAppointmentOutcomeResultType.VALIDATION_ERROR, exception.message))
         }
-        is Validated.Passed ->
-          validated.value
-            ?.let {
-              pendingCredits.record(it)
-              Preparation.Ready(it)
+        is Validated.Passed -> {
+          val prepared = validated.value
+          when {
+            prepared == null -> Preparation.Done(result(update, UpdateAppointmentOutcomeResultType.SUCCESS))
+            // Delius rejects the whole bulk call for a stale version, so catch it here rather than sending it
+            existingAppointment.version != update.deliusVersionToUpdate ->
+              Preparation.Done(result(update, UpdateAppointmentOutcomeResultType.VERSION_CONFLICT))
+            else -> {
+              pendingCredits.record(prepared)
+              Preparation.Ready(prepared)
             }
-            ?: Preparation.Done(result(update, UpdateAppointmentOutcomeResultType.SUCCESS))
+          }
+        }
       }
     } catch (e: BadRequestException) {
       log.info("Bulk update validation failed for ${id.projectCode}/${id.deliusAppointmentId}: ${e.message}")
@@ -127,6 +139,11 @@ class AppointmentBulkUpdateV2Service(
     e: WebClientResponseException,
   ): Map<Long, UpdateAppointmentOutcomeResultDto> {
     log.info("Delius rejected bulk update of ${updates.size} appointments for project $projectCode with ${e.statusCode}: ${e.responseBodyAsString}")
+    telemetryService.trackEvent(
+      name = BULK_UPDATE_REJECTED_EVENT,
+      properties = mapOf("projectCode" to projectCode, "upstreamStatus" to e.statusCode.value().toString()),
+      metrics = mapOf("appointmentCount" to updates.size.toDouble()),
+    )
     val type = when (e.statusCode) {
       HttpStatus.CONFLICT -> UpdateAppointmentOutcomeResultType.VERSION_CONFLICT
       HttpStatus.NOT_FOUND -> UpdateAppointmentOutcomeResultType.NOT_FOUND
