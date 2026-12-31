@@ -12,7 +12,7 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.service.EteService.Compa
 
 fun NDCaseDetailsSummary.toDto() = CaseDetailsSummaryDto(
   offender = this.case.toDto(),
-  unpaidWorkDetails = this.unpaidWorkDetails.map { it.toDto() },
+  unpaidWorkDetails = this.unpaidWorkDetails.map { it.toDto().copy(notes = if (case.isLimited()) null else it.notes) },
 )
 
 fun NDUpwDetails.toDto(): UnpaidWorkDetailsDto {

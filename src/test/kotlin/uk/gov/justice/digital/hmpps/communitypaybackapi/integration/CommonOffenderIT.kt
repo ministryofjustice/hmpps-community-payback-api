@@ -146,14 +146,14 @@ class CommonOffenderIT : IntegrationTestBase() {
     }
 
     @Test
-    fun `should include only the active limitation message for a limited case`() {
+    fun `should include only the active limitation message and hide notes for a limited case`() {
       val case = NDCaseSummary.valid().copy(
         currentExclusion = true,
         exclusionMessage = "You are excluded",
         currentRestriction = false,
         restrictionMessage = "stale",
       )
-      CommunityPaybackAndDeliusMockServer.setupGetUpwDetailsSummaryResponse(CRN, case, emptyList(), "AUTH_ADM")
+      CommunityPaybackAndDeliusMockServer.setupGetUpwDetailsSummaryResponse(CRN, case, listOf(NDUpwDetails.valid().copy(notes = "sensitive notes")), "AUTH_ADM")
 
       val result = webTestClient.get()
         .uri("/common/offenders/$CRN/summary")
@@ -164,6 +164,7 @@ class CommonOffenderIT : IntegrationTestBase() {
         .bodyAsObject<CommonCaseDetailsSummaryDto>()
 
       val offender = result.offender as OffenderDto.OffenderLimitedDto
+      assertThat(result.unpaidWorkDetails.single().notes).isNull()
       assertThat(offender.exclusionMessage).isEqualTo("You are excluded")
       assertThat(offender.restrictionMessage).isNull()
     }
@@ -294,7 +295,8 @@ class CommonOffenderIT : IntegrationTestBase() {
     }
 
     @Test
-    fun `should return personal circumstances`() {
+    fun `should return personal circumstances for a visible case`() {
+      CommunityPaybackAndDeliusMockServer.setupGetUpwDetailsSummaryResponse(CRN, NDCaseSummary.valid(), emptyList(), "AUTH_ADM")
       CommunityPaybackAndDeliusMockServer.setupGetPersonalCircumstancesResponse(
         CRN,
         listOf(NDPersonalCircumstances.valid("K", "K09"), NDPersonalCircumstances.valid("A", null)),
@@ -302,13 +304,46 @@ class CommonOffenderIT : IntegrationTestBase() {
 
       val result = webTestClient.get()
         .uri("/common/offenders/$CRN/personal-circumstances")
-        .headers(setAuthorisation(roles = listOf("ROLE_COMMUNITY_PAYBACK__SUPERVISOR")))
+        .headers(setAuthorisation(username = "AUTH_ADM", roles = listOf("ROLE_COMMUNITY_PAYBACK__SUPERVISOR")))
         .exchange()
         .expectStatus()
         .isOk
         .bodyAsObject<List<PersonalCircumstancesDto>>()
 
       assertThat(result.map { it.type.code }).containsExactly("K", "A")
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["exclusion", "restriction"])
+    fun `should return empty list for a limited case`(limitation: String) {
+      val limited = NDCaseSummary.valid().copy(
+        currentExclusion = limitation == "exclusion",
+        currentRestriction = limitation == "restriction",
+      )
+      CommunityPaybackAndDeliusMockServer.setupGetUpwDetailsSummaryResponse(CRN, limited, emptyList(), "AUTH_ADM")
+      CommunityPaybackAndDeliusMockServer.setupGetPersonalCircumstancesResponse(CRN, listOf(NDPersonalCircumstances.valid("K", "K09")))
+
+      val result = webTestClient.get()
+        .uri("/common/offenders/$CRN/personal-circumstances")
+        .headers(setAuthorisation(username = "AUTH_ADM", roles = listOf("ROLE_COMMUNITY_PAYBACK__SUPERVISOR")))
+        .exchange()
+        .expectStatus()
+        .isOk
+        .bodyAsObject<List<PersonalCircumstancesDto>>()
+
+      assertThat(result).isEmpty()
+    }
+
+    @Test
+    fun `should return 404 when offender not found`() {
+      CommunityPaybackAndDeliusMockServer.setGetUpwDetailsSummary404Response(CRN)
+
+      webTestClient.get()
+        .uri("/common/offenders/$CRN/personal-circumstances")
+        .addAdminUiAuthHeader()
+        .exchange()
+        .expectStatus()
+        .isNotFound
     }
   }
 

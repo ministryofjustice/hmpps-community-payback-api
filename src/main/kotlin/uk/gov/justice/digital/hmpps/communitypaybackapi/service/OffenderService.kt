@@ -72,6 +72,11 @@ class OffenderService(
     communityPaybackAndDeliusClient.getDisabilities(crn).map { it.toDto() }
   }
 
+  /** Personal circumstances include free-text notes, so nothing is returned for limited (LAO) cases. */
+  fun getPersonalCircumstancesForUser(crn: String, userName: String?): List<PersonalCircumstancesDto>? = withVisibleCase(crn, userName) {
+    communityPaybackAndDeliusClient.getPersonalCircumstances(crn).toDto()
+  }
+
   private fun <T> withVisibleCase(crn: String, userName: String?, block: () -> List<T>): List<T>? = try {
     if (communityPaybackAndDeliusClient.getUpwDetailsSummary(crn, userName).case.isLimited()) emptyList() else block()
   } catch (_: WebClientResponseException.NotFound) {

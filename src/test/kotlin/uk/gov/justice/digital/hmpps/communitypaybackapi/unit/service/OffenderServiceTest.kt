@@ -337,4 +337,24 @@ class OffenderServiceTest {
       assertThat(service.getRegistrations(CRN, USER_NAME)).isNull()
     }
   }
+
+  @Nested
+  inner class GetPersonalCircumstancesForUserTest {
+    @Test
+    fun `returns personal circumstances for visible case`() {
+      every { communityPaybackAndDeliusClient.getUpwDetailsSummary(CRN, USER_NAME) } returns NDCaseDetailsSummary.valid()
+      every { communityPaybackAndDeliusClient.getPersonalCircumstances(CRN) } returns listOf(NDPersonalCircumstances.valid("K", "K09"))
+
+      assertThat(service.getPersonalCircumstancesForUser(CRN, USER_NAME)).hasSize(1)
+    }
+
+    @Test
+    fun `returns nothing for limited case without fetching circumstances`() {
+      val limited = NDCaseDetailsSummary.valid().let { it.copy(case = it.case.copy(currentRestriction = true)) }
+      every { communityPaybackAndDeliusClient.getUpwDetailsSummary(CRN, USER_NAME) } returns limited
+
+      assertThat(service.getPersonalCircumstancesForUser(CRN, USER_NAME)).isEmpty()
+      verify(exactly = 0) { communityPaybackAndDeliusClient.getPersonalCircumstances(any()) }
+    }
+  }
 }

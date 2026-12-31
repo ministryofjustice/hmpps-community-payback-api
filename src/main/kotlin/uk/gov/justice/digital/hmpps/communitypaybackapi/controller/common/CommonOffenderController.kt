@@ -35,8 +35,8 @@ class CommonOffenderController(private val offenderService: OffenderService, pri
     ?: notFound("Disabilities", crn)
 
   @GetMapping("/{crn}/personal-circumstances")
-  @Operation(description = "Get all personal circumstances by CRN, e.g. boot and clothing sizes")
-  fun getPersonalCircumstances(@PathVariable crn: String): List<PersonalCircumstancesDto> = offenderService.getPersonalCircumstances(crn)
+  @Operation(description = "Get all personal circumstances by CRN, e.g. boot and clothing sizes. Empty for limited (LAO) cases")
+  fun getPersonalCircumstances(@PathVariable crn: String): List<PersonalCircumstancesDto> = offenderService.getPersonalCircumstancesForUser(crn, contextService.getUserName())
     ?: notFound("Personal Circumstances", crn)
 
   @GetMapping("/{crn}/riskSummary")
