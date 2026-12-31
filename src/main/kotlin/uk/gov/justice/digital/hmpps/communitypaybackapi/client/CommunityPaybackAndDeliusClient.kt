@@ -114,6 +114,13 @@ interface CommunityPaybackAndDeliusClient {
     @RequestBody updateAppointment: NDUpdateAppointment,
   )
 
+  @PutExchange("/projects/{projectCode}/appointments/{appointmentId}/reference")
+  fun setAppointmentReference(
+    @PathVariable projectCode: String,
+    @PathVariable appointmentId: Long,
+    @RequestBody request: NDUpdateAppointmentExternalReferenceRequest,
+  )
+
   @PostExchange("/projects/{projectCode}/appointments")
   fun createAppointments(
     @PathVariable projectCode: String,
@@ -740,6 +747,8 @@ data class NDAdjustment(
 }
 
 data class NDAdjustmentReferenceRequest(val reference: UUID)
+
+data class NDUpdateAppointmentExternalReferenceRequest(val reference: UUID)
 
 data class NDAdjustmentPostResponse(
   val id: Long,

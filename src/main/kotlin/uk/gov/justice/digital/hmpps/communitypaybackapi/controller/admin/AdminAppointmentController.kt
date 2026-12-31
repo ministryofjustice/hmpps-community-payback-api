@@ -194,6 +194,32 @@ class AdminAppointmentController(
     }
   }
 
+  @PutMapping(
+    path = ["/projects/{projectCode}/appointments/{deliusAppointmentId}/reference"],
+  )
+  @Operation(
+    description = "Links an NDelius appointment to a community payback appointment by saving an appointment record " +
+      "and setting its ID as the external reference in NDelius. Safe to call if already linked",
+    responses = [
+      ApiResponse(
+        responseCode = "200",
+        description = "Appointment is linked. Returns the community payback appointment ID",
+      ),
+      ApiResponse(
+        responseCode = "404",
+        description = "Invalid appointment ID",
+        content = [Content(schema = Schema(implementation = ErrorResponse::class))],
+      ),
+    ],
+  )
+  fun linkDeliusAppointment(
+    @PathVariable projectCode: String,
+    @PathVariable deliusAppointmentId: Long,
+  ): CreatedAppointmentDto {
+    val id = DeliusAppointmentIdDto(projectCode, deliusAppointmentId)
+    return appointmentService.linkDeliusAppointment(id) ?: notFound("Appointment", id)
+  }
+
   @GetMapping(
     path = ["/appointments"],
     produces = [MediaType.APPLICATION_JSON_VALUE],

@@ -18,6 +18,7 @@ class AppointmentService(
   private val appointmentCreationService: AppointmentCreationService,
   private val appointmentRetrievalService: AppointmentRetrievalService,
   private val appointmentUpdateService: AppointmentUpdateService,
+  private val appointmentLinkService: AppointmentLinkService,
 ) {
 
   fun createAppointment(
@@ -63,6 +64,10 @@ class AppointmentService(
     deliusAppointmentIds = deliusAppointmentIds,
     pageable = pageable,
   )
+
+  fun linkDeliusAppointment(
+    id: DeliusAppointmentIdDto,
+  ) = appointmentLinkService.linkDeliusAppointment(id)
 
   fun updateAppointment(
     existingAppointment: AppointmentDto,
