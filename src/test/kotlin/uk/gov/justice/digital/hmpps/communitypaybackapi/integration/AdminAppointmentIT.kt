@@ -31,10 +31,12 @@ import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AppointmentSummaryDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.AttendanceDataDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreateAppointmentDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.CreatedAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentOutcomeResultType
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentsDto
 import uk.gov.justice.digital.hmpps.communitypaybackapi.dto.UpdateAppointmentsOutcomesResultDto
+import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntity
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentEventEntityRepository
 import uk.gov.justice.digital.hmpps.communitypaybackapi.entity.AppointmentTaskEntityRepository
@@ -72,6 +74,119 @@ class AdminAppointmentIT : IntegrationTestBase() {
 
   @MockitoSpyBean
   lateinit var appointmentIdGenerator: AppointmentIdGenerator
+
+  @Nested
+  @DisplayName("PUT /admin/projects/{projectCode}/appointments/{appointmentId}/reference")
+  inner class LinkDeliusAppointment {
+
+    @Test
+    fun `should return forbidden if wrong role`() {
+      webTestClient.put()
+        .uri("/admin/projects/PC01/appointments/101/reference")
+        .headers(setAuthorisation(roles = listOf("ROLE_WRONG")))
+        .exchange()
+        .expectStatus()
+        .isForbidden
+    }
+
+    @Test
+    fun `should return 404 if appointment not found`() {
+      CommunityPaybackAndDeliusMockServer.setupGetAppointment404Response("PC01", 101L, "theusername")
+
+      webTestClient.put()
+        .uri("/admin/projects/PC01/appointments/101/reference")
+        .addAdminUiAuthHeader("theusername")
+        .exchange()
+        .expectStatus()
+        .isNotFound
+    }
+
+    @Test
+    fun `should save appointment without events and set reference in Delius`() {
+      val deliusId = 90101L
+      CommunityPaybackAndDeliusMockServer.setupGetAppointmentResponse(
+        appointment = NDAppointment.validNoOutcome(ctx).copy(
+          id = deliusId,
+          reference = null,
+          project = NDProjectAndLocation.valid().copy(code = "PC01"),
+        ),
+        username = "theusername",
+      )
+      CommunityPaybackAndDeliusMockServer.setupPutAppointmentReferenceResponse("PC01", deliusId)
+
+      val response = webTestClient.put()
+        .uri("/admin/projects/PC01/appointments/$deliusId/reference")
+        .addAdminUiAuthHeader("theusername")
+        .exchange()
+        .expectStatus()
+        .isOk
+        .bodyAsObject<CreatedAppointmentDto>()
+
+      val entity = appointmentEntityRepository.findByDeliusId(deliusId)!!
+      assertThat(entity.id).isEqualTo(response.id)
+      assertThat(entity.createdByCommunityPayback).isFalse()
+      assertThat(appointmentEventEntityRepository.findAll().filter { it.appointment.id == entity.id }).isEmpty()
+      CommunityPaybackAndDeliusMockServer.verifyPutAppointmentReferenceRequest("PC01", deliusId, entity.id)
+    }
+
+    @Test
+    fun `should set reference in Delius when a local entity exists but Delius has no reference`() {
+      val deliusId = 90103L
+      val appointment = NDAppointment.validNoOutcome(ctx).copy(
+        id = deliusId,
+        reference = null,
+        project = NDProjectAndLocation.valid().copy(code = "PC01"),
+      )
+      val existing = appointmentEntityRepository.save(
+        AppointmentEntity(
+          id = UUID.randomUUID(),
+          deliusId = deliusId,
+          crn = appointment.case.crn,
+          deliusEventNumber = appointment.event.number,
+          createdByCommunityPayback = false,
+          date = appointment.date,
+          projectCode = "PC01",
+          providerCode = appointment.provider.code,
+        ),
+      )
+      CommunityPaybackAndDeliusMockServer.setupGetAppointmentResponse(appointment, "theusername")
+      CommunityPaybackAndDeliusMockServer.setupPutAppointmentReferenceResponse("PC01", deliusId)
+
+      val response = webTestClient.put()
+        .uri("/admin/projects/PC01/appointments/$deliusId/reference")
+        .addAdminUiAuthHeader("theusername")
+        .exchange()
+        .expectStatus()
+        .isOk
+        .bodyAsObject<CreatedAppointmentDto>()
+
+      assertThat(response.id).isEqualTo(existing.id)
+      CommunityPaybackAndDeliusMockServer.verifyPutAppointmentReferenceRequest("PC01", deliusId, existing.id)
+    }
+
+    @Test
+    fun `should not save appointment if Delius rejects the reference`() {
+      val deliusId = 90102L
+      CommunityPaybackAndDeliusMockServer.setupGetAppointmentResponse(
+        appointment = NDAppointment.validNoOutcome(ctx).copy(
+          id = deliusId,
+          reference = null,
+          project = NDProjectAndLocation.valid().copy(code = "PC01"),
+        ),
+        username = "theusername",
+      )
+      CommunityPaybackAndDeliusMockServer.setupPutAppointmentReferenceResponse("PC01", deliusId, 500)
+
+      webTestClient.put()
+        .uri("/admin/projects/PC01/appointments/$deliusId/reference")
+        .addAdminUiAuthHeader("theusername")
+        .exchange()
+        .expectStatus()
+        .is5xxServerError
+
+      assertThat(appointmentEntityRepository.findByDeliusId(deliusId)).isNull()
+    }
+  }
 
   @Nested
   @DisplayName("GET /admin/projects/{projectCode}/appointments/{appointmentId}")
